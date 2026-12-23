@@ -1,10 +1,11 @@
 // localViewer service worker — cache app shell + CDN libs after first load.
-const CACHE = 'localviewer-v16';
+const CACHE = 'localviewer-v18';
 const SHELL = [
   './',
   './index.html',
   './app.js',
   './src/format.js',
+  './src/framing.js',
   './src/header.js',
   './src/tabs.js',
   './src/tabbar.js',
@@ -19,10 +20,16 @@ const SHELL = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './assets/brand/fonts.css',
-  './assets/brand/fonts/archivo-latin-wght-normal.woff2',
-  './assets/brand/fonts/public-sans-latin-wght-normal.woff2',
-  './assets/brand/fonts/rubik-latin-wght-normal.woff2',
-  './assets/brand/fonts/rubik-hebrew-wght-normal.woff2'
+  './assets/brand/logo.svg',
+  './assets/brand/logo-on-dark.svg',
+  './assets/brand/fonts/frank-ruhl-libre-latin-wght-normal.woff2',
+  './assets/brand/fonts/frank-ruhl-libre-hebrew-wght-normal.woff2',
+  './assets/brand/fonts/ibm-plex-sans-hebrew-latin-400-normal.woff2',
+  './assets/brand/fonts/ibm-plex-sans-hebrew-hebrew-400-normal.woff2',
+  './assets/brand/fonts/ibm-plex-sans-hebrew-latin-500-normal.woff2',
+  './assets/brand/fonts/ibm-plex-sans-hebrew-hebrew-500-normal.woff2',
+  './assets/brand/fonts/ibm-plex-sans-hebrew-latin-600-normal.woff2',
+  './assets/brand/fonts/ibm-plex-sans-hebrew-hebrew-600-normal.woff2'
 ];
 const CDN_HOSTS = ['cdn.jsdelivr.net'];
 

@@ -41,6 +41,21 @@ export function parseCSV(text, delimiter = ',') {
   return rows;
 }
 
+// Only align an entire column when it has numbers and no non-numeric data.
+// Keep every value (including signs, whitespace and leading zeros) verbatim.
+function numericColumns(rows, start) {
+  const numeric = [];
+  const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+  for (let i = start; i < rows.length; i++) {
+    rows[i].forEach((cell, col) => {
+      if (numeric[col] === false) return;
+      const text = String(cell).trim();
+      if (text) numeric[col] = number.test(text);
+    });
+  }
+  return numeric;
+}
+
 // Render parsed `rows` into `container` as a table, replacing prior content.
 // `headerRow`: render rows[0] as a sticky <thead> instead of a data row.
 export function renderCsvTable(container, rows, { headerRow = true } = {}) {
@@ -48,12 +63,15 @@ export function renderCsvTable(container, rows, { headerRow = true } = {}) {
   container.textContent = '';
   const table = doc.createElement('table');
   table.className = 'csv-table';
+  const numeric = numericColumns(rows, headerRow ? 1 : 0);
 
   if (headerRow && rows.length) {
     const thead = doc.createElement('thead');
     const tr = doc.createElement('tr');
-    for (const cell of rows[0]) {
+    for (const [col, cell] of rows[0].entries()) {
       const th = doc.createElement('th');
+      if (numeric[col]) th.className = 'numeric';
+      th.dir = 'auto';
       th.textContent = cell;
       tr.appendChild(th);
     }
@@ -64,8 +82,10 @@ export function renderCsvTable(container, rows, { headerRow = true } = {}) {
   const tbody = doc.createElement('tbody');
   for (const r of rows.slice(headerRow ? 1 : 0)) {
     const tr = doc.createElement('tr');
-    for (const cell of r) {
+    for (const [col, cell] of r.entries()) {
       const td = doc.createElement('td');
+      if (numeric[col]) td.className = 'numeric';
+      td.dir = 'auto';
       td.textContent = cell;
       tr.appendChild(td);
     }

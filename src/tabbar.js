@@ -12,6 +12,13 @@ export function renderTabBar(container, store, handlers = {}) {
     el.className = 'tab' + (tab.id === store.activeId ? ' active' : '');
     el.dataset.id = tab.id;
     el.setAttribute('role', 'tab');
+    el.tabIndex = 0;
+    el.addEventListener('keydown', (e) => {
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      el.click();
+      container.querySelector('.tab.active')?.focus();
+    });
     el.setAttribute('aria-selected', String(tab.id === store.activeId));
     el.title = tab.meta?.displayPath || tab.name;
 
@@ -27,6 +34,7 @@ export function renderTabBar(container, store, handlers = {}) {
 
     const label = container.ownerDocument.createElement('span');
     label.className = 'tab-label';
+    label.dir = 'auto';
     label.textContent = tab.name + (tab.dirty ? ' •' : '');
     el.appendChild(label);
 

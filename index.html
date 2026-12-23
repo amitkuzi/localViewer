@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#17130F">
+<meta name="theme-color" content="#0A2B4F">
 <meta name="description" content="Local-first, install-free viewer for Markdown, YAML, CSV, STL, 3MF, STEP, SCAD, glTF/GLB & images — by Amit Kuzi. Files never leave your browser.">
 <meta name="author" content="Amit Kuzi">
 <link rel="canonical" href="https://amitkuzi.github.io/localViewer/">
@@ -54,260 +54,425 @@
 
 <link rel="stylesheet" href="assets/brand/fonts.css">
 <style>
-  /* Palette derived from the amitkuzi.com brand kit, mapped to a dark UI.
-     ember = brand fill/accent, brass = secondary, warm charcoal = surfaces. */
-  :root{
-    --bg:#17130F; --panel:#221E1A; --line:#3A322A; --text:#EDE7DE;
-    --muted:#B5A797; --accent:#E4632D; --accent-2:#C9A227;
-    --on-accent:#1A1210;
-    --font-display:"Archivo","Rubik",ui-sans-serif,system-ui,Segoe UI,sans-serif;
-    --font-body:"Public Sans","Rubik",ui-sans-serif,system-ui,Segoe UI,sans-serif;
+  :root {
+    color-scheme:light;
+    --ink:#0A2B4F; --blue:#0E4FA3; --green:#3DB389; --yellow:#FFD42A;
+    --glass:#E9F1F1; --paper:#FFFFFF; --text:var(--ink); --muted:#46607A;
+    --line:#C6D4D8; --link:var(--blue); --guide:var(--blue); --error:#AC2333;
+    --night:#061E38; --pale:#B8C9D6; --hover:#E9F1F1;
+    --display:"Frank Ruhl Libre",Georgia,serif;
+    --body:"IBM Plex Sans Hebrew",Arial,sans-serif;
+    --mono:Consolas,"Liberation Mono",monospace;
+    --width:min(1184px,88%);
   }
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
-    font-family:var(--font-body)}
-  h1,h2,h3,h4{font-family:var(--font-display);letter-spacing:-.01em}
-  body{display:flex;flex-direction:column}
-  header{display:flex;align-items:center;gap:.6rem;padding:.5rem .75rem;
-    border-bottom:1px solid var(--line);background:var(--panel);z-index:5;flex:0 0 auto}
-  header h1{font-size:1rem;margin:0;font-weight:600;letter-spacing:.02em}
-  header .badge{font-size:.7rem;color:var(--muted);border:1px solid var(--line);
-    border-radius:999px;padding:.1rem .5rem}
-  header .spacer{flex:1}
-  header .fileinfo{display:flex;align-items:baseline;gap:.5rem;min-width:0;overflow:hidden}
-  header .fileinfo .fname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:32ch}
-  header .fileinfo .fpath{font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;
-    text-overflow:ellipsis;max-width:48ch;direction:rtl;text-align:left}
-  header button,header label{font:inherit;color:var(--text);background:transparent;
-    border:1px solid var(--line);border-radius:8px;padding:.35rem .65rem;cursor:pointer}
-  header button:hover,header label:hover{border-color:var(--accent)}
-  header input[type=file]{display:none}
-  #tabbar{display:flex;gap:.25rem;padding:.3rem .5rem 0;background:var(--panel);
-    border-bottom:1px solid var(--line);overflow-x:auto;flex:0 0 auto}
-  #tabbar .tab{display:flex;align-items:center;gap:.4rem;padding:.3rem .6rem;cursor:pointer;
-    border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;
-    background:#13100D;color:var(--muted);max-width:240px;font-size:.85rem}
-  #tabbar .tab:hover{color:var(--text);border-color:var(--accent)}
-  #tabbar .tab.active{background:var(--bg);color:var(--text);border-color:var(--line);
-    box-shadow:inset 0 2px 0 var(--accent)}
-  #tabbar .tab-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #tabbar .tab-spinner,#loading .spinner{display:inline-block;width:.85em;height:.85em;flex:0 0 auto;
-    border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;
-    animation:lv-spin .8s linear infinite}
-  #loading{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
-    justify-content:center;gap:1rem;color:var(--muted)}
-  #loading .spinner{width:2.5rem;height:2.5rem;border-width:3px}
-  @keyframes lv-spin{to{transform:rotate(360deg)}}
-  @media (prefers-reduced-motion:reduce){#tabbar .tab-spinner,#loading .spinner{animation-duration:2.4s}}
-  #tabbar .tab-close{font:inherit;line-height:1;color:var(--muted);background:transparent;
-    border:none;border-radius:4px;padding:0 .25rem;cursor:pointer}
-  #tabbar .tab-close:hover{color:#ff9090;background:rgba(255,144,144,.12)}
-  /* Landing (drop hero + prose) is a sibling of <main>, never stacked on top of
-     it — that overlap was what made the hint text collide with the article.
-     Landing is the boot state; show() in app.js swaps to <main> once a file opens. */
-  main{display:none;position:relative;flex:1 1 auto;min-height:0;overflow:hidden}
-  #landing{display:block;flex:1 1 auto;min-height:0;overflow:auto}
-  #drop{display:flex;align-items:center;justify-content:center;flex-direction:column;
-    gap:.9rem;color:var(--muted);padding:clamp(3rem,12vh,7rem) 2rem;text-align:center;
-    border-bottom:1px solid var(--line)}
-  #drop.over{background:rgba(228,99,45,.08);outline:2px dashed var(--accent);outline-offset:-12px}
-  #drop .big{font-family:var(--font-display);font-size:clamp(1.15rem,2.6vw,1.6rem);
-    font-weight:600;color:var(--text);max-width:34ch;line-height:1.45}
-  #drop code{background:#0F0C0A;border:1px solid var(--line);padding:.1rem .4rem;
-    border-radius:6px;white-space:nowrap;font-size:.85em;color:var(--accent-2)}
-  #mdWrap{display:none;flex-direction:column;height:100%;overflow:hidden}
-  #md{padding:2rem;max-width:880px;margin:0 auto;width:100%;line-height:1.6;overflow:auto;flex:1}
-  #md h1,#md h2,#md h3{border-bottom:1px solid var(--line);padding-bottom:.25rem}
-  #md code{background:#0F0C0A;padding:.1rem .35rem;border-radius:4px}
-  #md pre{background:#0F0C0A;border:1px solid var(--line);padding:.75rem;border-radius:8px;overflow:auto}
-  #md table{border-collapse:collapse}
-  #md th,#md td{border:1px solid var(--line);padding:.3rem .55rem}
-  #md a{color:var(--accent)}
-  #mdEdit{display:none;flex:1;width:100%;resize:none;border:none;outline:none;padding:1.25rem 2rem;
-    background:#0F0C0A;color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    font-size:.9rem;line-height:1.6}
-  #yaml{display:none;flex-direction:column;height:100%;overflow:hidden}
-  #html{display:none;flex-direction:column;height:100%;overflow:hidden}
-  #htmlFrame{flex:1;width:100%;border:none;background:#fff}
-  .y-toolbar{display:flex;gap:.5rem;padding:.5rem .9rem;border-bottom:1px solid var(--line);
-    background:var(--panel)}
-  .y-toolbar button{font:inherit;color:var(--text);background:#0F0C0A;border:1px solid var(--line);
-    border-radius:6px;padding:.25rem .6rem;cursor:pointer}
-  .y-toolbar button:hover{border-color:var(--accent)}
-  .y-toolbar button:disabled{opacity:.5;cursor:default}
-  .y-toolbar select{font:inherit;color:var(--text);background:#0F0C0A;border:1px solid var(--line);
-    border-radius:6px;padding:.2rem .4rem}
-  #yaml .y-tree{padding:1rem 1.25rem;overflow:auto;max-width:980px;margin:0 auto;width:100%;
-    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86rem;line-height:1.7}
-  .y-toolbar .spacer{flex:1}
-  .y-toolbar label{display:flex;align-items:center;gap:.35rem;color:var(--muted);cursor:pointer}
-  .y-toolbar .info{color:var(--muted);font-size:.8rem}
-  #csv{display:none;flex-direction:column;height:100%;overflow:hidden}
-  .csv-scroll{flex:1;overflow:auto}
-  table.csv-table{border-collapse:collapse;width:max-content;min-width:100%;font-size:.86rem;
-    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-  table.csv-table th,table.csv-table td{border:1px solid var(--line);padding:.3rem .6rem;
-    white-space:pre;text-align:left}
-  table.csv-table thead th{position:sticky;top:0;background:var(--panel);z-index:1}
-  table.csv-table tbody tr:nth-child(even){background:rgba(255,255,255,.03)}
-  .y-children{margin-left:1.1rem;border-left:1px solid var(--line);padding-left:.8rem}
-  .y-row{padding:.05rem 0}
-  details.y-node>summary{cursor:pointer;list-style:none;user-select:none;padding:.05rem 0}
-  details.y-node>summary::-webkit-details-marker{display:none}
-  details.y-node>summary::before{content:"\25B6";display:inline-block;width:1em;color:var(--muted);
-    font-size:.7em;transition:transform .12s}
-  details.y-node[open]>summary::before{transform:rotate(90deg)}
-  .y-key{color:var(--accent);margin-right:.15rem}
-  .y-key::after{content:":";color:var(--muted)}
-  .y-badge{color:var(--muted);font-size:.8em}
-  .y-empty{color:var(--muted)}
-  .y-val{margin-left:.35rem}
-  .y-string{color:var(--accent-2)}
-  .y-number{color:#f0b36b}
-  .y-boolean{color:#d39bff}
-  .y-null{color:var(--muted);font-style:italic}
-  #image{display:none;position:absolute;inset:0;overflow:hidden;
-    align-items:center;justify-content:center;user-select:none;touch-action:none}
-  #image.bg-dark{background:var(--bg)}
-  #image.bg-light{background:#f5f5f5}
-  #image.bg-check{background-color:#0F0C0A;
-    background-image:linear-gradient(45deg,#241E19 25%,transparent 25%),
-      linear-gradient(-45deg,#241E19 25%,transparent 25%),
-      linear-gradient(45deg,transparent 75%,#241E19 75%),
-      linear-gradient(-45deg,transparent 75%,#241E19 75%);
-    background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0}
-  #image img{position:absolute;top:0;left:0;max-width:none;transform-origin:0 0;
-    image-rendering:auto;box-shadow:0 4px 24px rgba(0,0,0,.5);will-change:transform}
-  #image.dragging{cursor:grabbing}
-  #imgPanel{position:absolute;right:.75rem;top:.75rem;background:rgba(34,30,26,.88);
-    border:1px solid var(--line);border-radius:10px;padding:.55rem .65rem;font-size:.85rem;
-    display:flex;flex-direction:column;gap:.4rem;min-width:180px;backdrop-filter:blur(6px)}
-  #imgPanel .row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--muted)}
-  #imgPanel .btns{display:flex;gap:.35rem}
-  #imgPanel button{font:inherit;color:var(--text);background:#0F0C0A;border:1px solid var(--line);
-    border-radius:6px;padding:.25rem .5rem;cursor:pointer;flex:1}
-  #imgPanel button:hover{border-color:var(--accent)}
-  #imgPanel select{font:inherit;color:var(--text);background:#0F0C0A;border:1px solid var(--line);
-    border-radius:6px;padding:.2rem .4rem}
-  #imgInfo{position:absolute;left:.75rem;bottom:.75rem;background:rgba(34,30,26,.88);
-    border:1px solid var(--line);border-radius:8px;padding:.45rem .65rem;font-size:.8rem;color:var(--muted);
-    pointer-events:none;backdrop-filter:blur(6px)}
-  #audio{display:none;position:absolute;inset:0;flex-direction:column;background:var(--bg)}
-  #audioEl{display:none}
-  #audioWave{flex:1;width:100%;cursor:ew-resize}
-  #audioFFT{height:90px;width:100%;border-top:1px solid var(--line)}
-  #audioBar{display:flex;align-items:center;gap:.6rem;padding:.5rem .9rem;border-top:1px solid var(--line)}
-  #audioBar .spacer{flex:1}
-  #audioBar button{font:inherit;color:var(--text);background:#0F0C0A;border:1px solid var(--line);
-    border-radius:8px;padding:.3rem .7rem;cursor:pointer;min-width:2.4rem}
-  #audioBar button:hover{border-color:var(--accent)}
-  #three{display:none;width:100%;height:100%}
-  #info{position:absolute;left:.75rem;bottom:.75rem;background:rgba(34,30,26,.88);
-    border:1px solid var(--line);border-radius:8px;padding:.45rem .65rem;font-size:.8rem;color:var(--muted);
-    pointer-events:none;backdrop-filter:blur(6px)}
-  #panel{position:absolute;right:.75rem;top:.75rem;background:rgba(34,30,26,.88);
-    border:1px solid var(--line);border-radius:10px;padding:.55rem .65rem;font-size:.85rem;
-    display:flex;flex-direction:column;gap:.4rem;min-width:180px;backdrop-filter:blur(6px)}
-  /* the display:flex above would otherwise defeat the `hidden` attribute */
-  #panel[hidden]{display:none}
-  #panel label{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--muted)}
-  #panel input[type=color]{width:32px;height:22px;border:none;background:transparent;padding:0}
-  #panel button{font:inherit;color:var(--text);background:#0F0C0A;border:1px solid var(--line);
-    border-radius:6px;padding:.25rem .5rem;cursor:pointer}
-  #panel button:hover{border-color:var(--accent)}
-  #err{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
-    color:#ff9090;padding:2rem;text-align:center;white-space:pre-wrap;font-family:ui-monospace,monospace}
+  @media(prefers-color-scheme:dark) {
+    :root {
+      color-scheme:dark;
+      --glass:#0A2B4F; --paper:#061E38; --text:#FFFFFF; --muted:#B8C9D6;
+      --line:#46607A; --link:#FFD42A; --guide:#B8C9D6; --error:#FF989F; --hover:#11395F;
+    }
+  }
+  * { box-sizing:border-box }
+  [hidden] { display:none!important }
+  body,html { height:100%; margin:0 }
+  body { display:flex; flex-direction:column; background:var(--paper); color:var(--text);
+    font:400 16px/1.55 var(--body); font-variant-numeric:tabular-nums }
+  body>* { min-width:0 }
+  h1,h2,h3,h4,h5,h6,p,ul { margin:0 }
+  h1,h2,h3 { font:700 1em/1.1 var(--display); letter-spacing:-.025em }
+  strong,b,h4,h5,h6,th { font-weight:600 }
+  a { color:var(--link); text-underline-offset:3px; text-decoration-thickness:1px }
+  a:hover { text-decoration-thickness:2px }
+  code,kbd,pre { font: .92em/1.6 var(--mono) }
+  :focus-visible { outline:3px solid var(--link); outline-offset:3px }
+  ::selection { background:var(--yellow); color:var(--ink) }
+  button,select,input,textarea { color:inherit; font:inherit; font-variant-numeric:tabular-nums }
+  button,select,label[for],summary,input:is([type=checkbox],[type=color]) { cursor:pointer }
+  button,select,label[for] { display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    border:1px solid var(--line); border-radius:4px; background:var(--paper); color:var(--link);
+    min-height:32px; padding:3px 11px; line-height:1.3; font-weight:500 }
+  button:hover,select:hover,label[for]:hover { background:var(--glass); border-color:currentColor }
+  button:disabled,select:disabled { background:var(--glass); color:var(--muted); border-style:dashed; cursor:not-allowed }
+  button:active:not(:disabled),label[for]:active { text-decoration:underline; text-underline-offset:3px }
+  input[type=checkbox] { width:16px; height:16px; accent-color:var(--link); margin:0 }
+  .glyph { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .spacer { flex:1 }
+  /* Application chrome */
+  .bar { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; background:var(--ink);
+    color:white; padding:10px max(6%,calc((100% - 1184px)/2)); font-size:15px; flex:none }
+  .bar h1 { display:flex; gap:9px; align-items:center; font:600 22px/1 var(--body); letter-spacing:-.045em }
+  .bar .mark { width:29px; height:34px; flex:none }
+  .bar button,.bar label { background:transparent; color:white; min-height:44px; border-color:transparent }
+  .bar button:hover,.bar label:hover { border-color:var(--pale); background:var(--night) }
+  .bar :focus-visible,#toast :focus-visible { outline-color:var(--yellow) }
+  #installBtn { border-color:var(--pale); order:1 }
+  #moreActions,#fileLocation { display:none }
+  #fileActions { display:contents }
+  .bar .glyph { pointer-events:none }
+  .bar label[for] { color:white; border-color:var(--pale); min-height:32px }
+  .bar label[for]:hover { background:var(--glass); color:var(--text); border-color:white }
+  #picker,body[data-view=drop] :is(#kindBadge,.bar label[for]),body:not([data-view=drop]) .brand { display:none }
+  body:not([data-view=drop]) .bar { padding:7px 14px; gap:4px 6px; font-size:14px; flex-wrap:nowrap }
+  body:not([data-view=drop]) #installBtn { border-color:transparent; color:var(--pale) }
+  body:not([data-view=drop]) .bar h1 { font-size:18px; gap:6px }
+  body:not([data-view=drop]) .mark { width:22px; height:28px }
+  body:not([data-view=drop]) .bar button { min-height:32px; padding-inline:9px }
+  .mark .fill { transform:translateY(24px) }
+  .mark .check { visibility:hidden }
+  body[data-view=loading] .mark .fill { transform:translateY(13px) }
+  body:not([data-view=drop],[data-view=loading],[data-view=err]) .mark .fill { transform:translateY(0) }
+  body:not([data-view=drop],[data-view=loading],[data-view=err]) .mark .check { visibility:visible }
+  #kindBadge { margin-inline-start:8px; padding-inline:12px 4px; border-inline-start:1px solid #46607A; color:var(--pale); font-size:13px }
+  .fileinfo { flex:1 1 110px; display:flex; flex-direction:column; line-height:1.3; min-width:0 }
+  .fileinfo span,.tab-label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .fname { font-weight:500 }
+  .fpath { font-size:13px; color:var(--pale); direction:rtl; text-align:left }
+  .fileinfo:not([hidden])+.spacer { display:none }
+  #tabbar { flex:none; display:flex; flex-wrap:wrap; max-height:24vh; background:var(--glass); overflow:auto; border-bottom:1px solid var(--line); scrollbar-width:thin }
+  .tab { flex:none; display:flex; align-items:center; gap:9px; max-width:min(256px,75vw);
+    border-inline-end:1px solid var(--line); font-size:14px; padding:3px 4px 3px 14px;
+    color:var(--muted); cursor:pointer }
+  .tab:focus-visible,.tab-close:focus-visible { outline-offset:-3px }
+  .tab:hover,.tab.active { color:var(--text); background:var(--paper) }
+  .tab.active { position:relative; font-weight:600 }
+  .tab.active::after { content:""; position:absolute; inset:0 0 auto; height:2px; background:var(--link) }
+  .tab-close { border:none; width:28px; min-height:28px; padding:0; flex:none; font-size:20px; font-weight:400; color:var(--muted); background:none }
+  .tab:not(.active):hover .tab-label { text-decoration:underline }
+  .tab-close:hover { background:var(--glass); color:var(--error) }
+  .tab-close:active:not(:disabled) { text-decoration:none }
+  .tab-spinner { width:13px; height:16px; flex:none; border:1px solid var(--muted); border-bottom:7px solid var(--yellow) }
 
-  /* ---- landing prose ---- */
-  article#static-content{padding:2.5rem 2rem;max-width:70ch;margin:0 auto;line-height:1.7;
-    font-size:.95rem;overflow-wrap:break-word}
-  article#static-content h2{font-size:1.5rem;margin:0 0 1rem}
-  article#static-content h3{font-size:1.05rem;margin:2.25rem 0 .6rem;color:var(--accent);
-    letter-spacing:.04em;text-transform:uppercase;font-size:.78rem;font-weight:600}
-  article#static-content h4{font-size:.95rem;margin:1.25rem 0 .35rem}
-  article#static-content p{margin:.75rem 0;color:var(--muted)}
-  article#static-content strong{color:var(--text);font-weight:600}
-  article#static-content ul{margin:.75rem 0;padding-left:1.25rem}
-  article#static-content li{margin:.4rem 0;color:var(--muted)}
-  article#static-content code{background:#0F0C0A;border:1px solid var(--line);
-    padding:.05rem .35rem;border-radius:4px;font-size:.85em;color:var(--accent-2)}
-  article#static-content a{color:var(--accent)}
+  /* The file and its level are drawn in different coordinate systems. */
+  #landing,main { flex:1; min-height:0; overflow:auto }
+  #drop { background:var(--glass); --water:202px; --angle:-13deg }
+  .stage,.formats,#static-content,.author-block { width:var(--width); margin-inline:auto }
+  .stage { display:grid; grid-template-columns:55% 45%; align-items:center; padding:clamp(36px,6vh,84px) 0 }
+  .big { font-size:clamp(44px,5.85vw,80px); line-height:1.04; letter-spacing:-.045em }
+  .privacy,.actions,#chooseFile { display:flex; align-items:center; gap:12px }
+  .privacy { margin-top:16px; font-size:clamp(18px,1.62vw,23px); color:var(--muted) }
+  .privacy .glyph { color:var(--text); width:23px; height:23px }
+  .privacy rect { fill:var(--green); stroke:var(--ink) }
+  .actions { flex-wrap:wrap; gap:16px 22px; margin-top:36px; color:var(--muted); font-size:15px }
+  .actions code { font-size:14px; color:var(--text) }
+  #chooseFile { font-size:18px; min-height:54px; border:0; background:var(--blue); color:white; padding-inline:24px; font-weight:600 }
+  #chooseFile:hover { background:var(--ink) }
+  #chooseFile .glyph { width:23px; height:23px }
+  #drawing { aspect-ratio:500/392 }
+  #level { display:block; width:100%; margin:auto; overflow:visible }
+  .tilt { transform:rotate(var(--angle)); transform-origin:250px 180px }
+  .water { transform:translateY(var(--water)) }
+  .formats { display:grid; grid-template-columns:1.1fr .72fr 1.4fr 1.2fr 1.26fr; list-style:none;
+    padding:30px 0 36px; border-top:1px solid var(--line); gap:24px }
+  .formats li { display:flex; gap:12px; align-items:flex-start; font-weight:600; line-height:1.35 }
+  .formats svg { flex:none; width:36px; height:36px; stroke:currentColor; stroke-width:2; fill:none; stroke-linejoin:round }
+  .formats small { display:block; color:var(--muted); margin-top:4px; font-weight:400; font-size:14px }
+  .install-note { color:var(--muted); padding:15px 6%; font-size:14px; text-align:center; border-block:1px solid var(--line) }
+  /* The same illustration also receives another file above an open document. */
+  #dragSurface,#loading,#err { display:none; align-items:center; justify-content:center; flex-direction:column;
+    gap:20px; background:var(--glass); padding:20px; text-align:center; overflow-wrap:anywhere }
+  #dragSurface { position:fixed; inset:0; z-index:20; pointer-events:none; --angle:-13deg; --water:157px;
+    outline:2px dashed var(--guide); outline-offset:-14px }
+  body.dragging-file #dragSurface { display:flex }
+  body.dragging-file iframe { pointer-events:none }
+  #dragSurface strong { font:700 clamp(34px,5vw,64px)/1.1 var(--display) }
+  #dragSurface #level,#loading #level { width:min(470px,90%,55vh); margin:0 }
+  #loading { --angle:-6deg; --water:112px; font-size:18px; font-weight:500 }
+  #loading #level { width:min(290px,75%,38vh) }
+  #loadingText { max-width:100%; overflow:auto }
+  @media(prefers-reduced-motion:no-preference) {
+    #loading .water path[stroke-dasharray] { animation:reading .8s linear infinite }
+    .mark .fill { transition:transform .18s ease-out }
+    @keyframes reading { to { stroke-dashoffset:-24 } }
+  }
 
-  /* ---- about dialog (OneWall pattern, brand-kit palette) ---- */
-  dialog#modal-about{background:var(--panel);color:var(--text);border:1px solid var(--line);
-    border-radius:12px;padding:0;width:min(92vw,600px);max-height:82vh;overflow:hidden;
-    box-shadow:0 24px 70px rgba(0,0,0,.65)}
-  dialog#modal-about::backdrop{background:rgba(10,8,6,.66);backdrop-filter:blur(2px)}
-  #modal-about header{display:flex;align-items:center;justify-content:space-between;
-    padding:.85rem 1.1rem;border-bottom:1px solid var(--line);background:transparent}
-  #modal-about header h2{margin:0;font-size:1rem;font-weight:600}
-  #modal-about .close{background:transparent;border:none;color:var(--muted);font-size:1.4rem;
-    line-height:1;cursor:pointer;padding:.1rem .5rem;border-radius:6px}
-  #modal-about .close:hover{color:var(--text);background:rgba(255,255,255,.06)}
-  #modal-about .ow-body{padding:1.25rem 1.15rem;overflow-y:auto;max-height:calc(82vh - 56px);
-    line-height:1.65;font-size:.9rem}
-  #modal-about h3{margin:1.5rem 0 .5rem;font-size:.72rem;font-weight:600;color:var(--accent);
-    letter-spacing:.1em;text-transform:uppercase}
-  #modal-about p{margin:.6rem 0;color:var(--muted)}
-  #modal-about strong{color:var(--text)}
-  #modal-about code{background:#0F0C0A;border:1px solid var(--line);padding:.05rem .35rem;
-    border-radius:4px;font-size:.85em;color:var(--accent-2)}
-  .about-identity{display:flex;align-items:center;gap:1rem}
-  .about-avatar{width:76px;height:76px;border-radius:50%;object-fit:cover;flex-shrink:0;
-    background:var(--line);border:2px solid var(--accent)}
-  .about-avatar.fallback{display:flex;align-items:center;justify-content:center;
-    font-family:var(--font-display);font-weight:700;font-size:1.5rem;color:var(--accent)}
-  .about-name{display:flex;flex-direction:column;gap:.1rem;min-width:0}
-  .about-handle{font-family:var(--font-display);color:var(--accent);font-weight:700;font-size:1.05rem}
-  .about-real{color:var(--text);font-size:.9rem}
-  .about-loc{color:var(--muted);font-size:.78rem;letter-spacing:.06em;text-transform:uppercase}
-  #modal-about .links{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem}
-  #modal-about .links a{padding:.4rem .8rem;border:1px solid var(--line);border-radius:999px;
-    color:var(--text);text-decoration:none;font-size:.83rem}
-  #modal-about .links a:hover{border-color:var(--accent);color:var(--accent)}
-  #modal-about .pills{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.4rem}
-  #modal-about .pill{border:1px solid var(--line);border-radius:999px;padding:.15rem .6rem;
-    font-size:.74rem;color:var(--muted)}
-  #modal-about .ver{margin-top:1.25rem;padding-top:.9rem;border-top:1px solid var(--line);
-    color:var(--muted);font-size:.74rem;letter-spacing:.06em}
+  /* Reading surfaces */
+  main { display:none; position:relative; overflow:hidden }
+  main>section,main>div:not(#panel,#info,#imgPanel) { display:none; flex-direction:column; height:100%; overflow:hidden }
+  .y-toolbar,#imgPanel,#panel,#audioBar,.btns { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px }
+  .y-toolbar,#imgPanel,#panel,#audioBar { flex:none; padding:6px 16px; background:var(--paper);
+    font-size:14px; border-bottom:1px solid var(--line) }
+  main label { display:flex; min-height:30px; align-items:center; gap:7px; cursor:pointer }
+  .info,#imgInfo { color:var(--muted); font-size:14px }
+  #mdDirty:not(:empty) { color:var(--text); text-decoration:underline 3px var(--yellow); text-underline-offset:4px }
+  #md,#mdEdit { flex:1; overflow:auto; padding:clamp(26px,5vh,62px) max(6%,calc((100% - 740px)/2)) 15vh;
+    font-size:18px; line-height:1.78; overflow-wrap:anywhere; text-align:start }
+  #md:focus-visible,#mdEdit:focus-visible,.csv-scroll:focus-visible,.y-tree:focus-visible { outline-offset:-3px }
+  #md :is(h1,h2,h3,h4,h5,h6) { line-height:1.2; margin:1.45em 0 .5em; text-wrap:pretty; scroll-margin-block:2rem }
+  #md h1 { font-size:clamp(36px,4vw,50px) }
+  #md h2 { font-size:clamp(30px,3vw,36px) }
+  #md h3 { font-size:27px }
+  #md h4 { font-size:21px }
+  #md h5,#md h6 { font-size:18px }
+  #md :is(p,ol,ul,pre,blockquote,table,dl) { margin:0 0 1.15em }
+  #md>:first-child { margin-top:0 }
+  #md :is(h1,h2,h3,h4,h5,h6):dir(rtl) { text-align:right; letter-spacing:normal; line-height:1.32 }
+  #md :is(ol,ul) { padding-inline:0 }
+  #md :is(ol,ul)>li { margin-inline-start:1.6em }
+  #md li { margin-block:.26em }
+  #md li::marker { color:var(--link); font-weight:600 }
+  #md li :is(ul,ol) { margin:0 }
+  #md li>p:first-child:has(+ :is(ul,ol)) { margin-bottom:.25em }
+  #md li:has(>input[type=checkbox]:first-child,>p:first-child>input[type=checkbox]:first-child) { list-style:none }
+  /* Hang the box in the marker gutter so wrapped lines align with the task text. */
+  #md li>input[type=checkbox]:first-child,#md li>p:first-child>input[type=checkbox]:first-child {
+    margin-inline-start:-1.48em }
+  #md input[type=checkbox] { appearance:none; display:inline-grid; place-content:center;
+    vertical-align:-.1em; width:1em; height:1em; margin-inline-end:.22em; opacity:1;
+    border:1.5px solid var(--muted); border-radius:3px; background:var(--paper); cursor:default }
+  #md input[type=checkbox]:checked { background:var(--link); border-color:var(--link); color:var(--paper) }
+  #md input[type=checkbox]:checked::after { content:""; width:.48em; height:.24em; border:solid currentColor;
+    border-width:0 0 2px 2px; transform:translateY(-.06em) rotate(-45deg) }
+  @media(forced-colors:active) { #md input[type=checkbox] { appearance:auto } }
+  #md blockquote { margin-inline:0; padding:1em 1.4em; background:var(--glass); border-inline-start:3px solid var(--link) }
+  #md blockquote>:last-child { margin-bottom:0 }
+  #md hr { border:0; border-top:1px solid var(--line); margin:2em 0 }
+  #md :is(code,kbd) { padding:2px 5px; background:var(--glass); border-radius:3px; direction:ltr; unicode-bidi:isolate }
+  #mdEdit::placeholder { color:var(--pale) }
+  #md pre,#mdEdit { background:var(--night); color:white; font:16px/1.65 var(--mono); tab-size:4 }
+  #md pre { padding:1.15em; max-width:100%; white-space:pre; overflow-wrap:normal; overflow:auto; border-radius:4px }
+  @media(prefers-color-scheme:dark) {
+    #md pre { background:var(--ink); border:1px solid var(--line) }
+  }
+  #md pre a,#md pre :focus-visible { color:var(--yellow); outline-color:var(--yellow) }
+  #md pre code { padding:0; background:none; font:inherit }
+  #mdEdit { border:0; width:100%; resize:none; outline-color:var(--yellow); caret-color:var(--yellow) }
+  #md img { max-width:100%; height:auto }
+  #md table { display:block; width:fit-content; max-width:100%; overflow:auto; font-size:16px }
+  #md :is(td,th) { min-width:6em; padding:8px 14px; overflow-wrap:normal }
+  table { border-collapse:separate; border-spacing:0 }
+  td,th { text-align:start; border-bottom:1px solid var(--line); border-inline-end:1px solid var(--line) }
+  th { background:var(--glass) }
+  tbody tr:hover { background:var(--hover) }
+  .csv-scroll,.y-tree { flex:1; overflow:auto; font-size:14px }
+  table.csv-table { width:max-content }
+  .csv-table :is(th,td) { padding:4px 16px; min-width:7em; white-space:pre }
+  .csv-table .numeric { text-align:right; font-variant-numeric:tabular-nums }
+  .csv-table th { position:sticky; top:0; z-index:1 }
+  .y-tree { padding:20px clamp(12px,3vw,56px); line-height:2; overflow-wrap:anywhere }
+  .y-children { margin-inline-start:1ch; border-inline-start:1px solid var(--line); padding-inline-start:1.5ch }
+  .y-node>summary:hover,.y-row:hover { background:var(--hover) }
+  .y-node>summary::marker { color:var(--muted) }
+  .y-key { color:var(--link); font-weight:500; margin-inline-end:8px }
+  .y-key::after { content:":"; color:var(--muted) }
+  .y-val { white-space:pre-wrap }
+  .y-badge,.y-empty,.y-null { color:var(--muted) }
+  .y-boolean,.y-number { font-weight:600 }
+  .y-null { font-style:italic }
+  #htmlFrame { flex:1; width:100%; border:0; color-scheme:light; background:white }
+  #htmlInfo { flex:1 1 240px }
 
-  /* ---- author footer ---- */
-  footer.author-block{display:flex;align-items:flex-start;gap:1.5rem;padding:2rem;
-    margin:3rem auto 0;border-top:1px solid var(--line);background:var(--panel);
-    font-size:.88rem;line-height:1.65;max-width:70ch;color:var(--muted)}
-  footer.author-block img{width:72px;height:72px;border-radius:50%;flex-shrink:0;
-    border:2px solid var(--accent);object-fit:cover}
-  footer.author-block p{margin:.5rem 0}
-  footer.author-block p:first-child{margin-top:0;color:var(--text)}
-  footer.author-block a{color:var(--accent);text-decoration:none}
-  footer.author-block a:hover{text-decoration:underline}
+  /* Tools stay outside the panning and orbiting surfaces. */
+  main { flex-direction:column }
+  #imgPanel { display:none }
+  #imgZoomIn,#imgZoomOut { min-width:32px; font-size:18px; padding:0 6px }
+  body[data-view=image] #imgPanel { display:flex }
+  #panel,#imgPanel { order:-1 }
+  #imgInfo { margin-inline-start:auto }
+  #image,#three { flex:1; min-height:0; position:relative; background:var(--night) }
+  #image { user-select:none; touch-action:none; cursor:grab }
+  #image.dragging { cursor:grabbing }
+  #image.bg-light { background:white }
+  #image.bg-check { background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath fill='%23E9F1F1' d='M0 0H24V24H0Z'/%3E%3Cpath fill='%23C6D4D8' d='M0 0H12V12H0ZM12 12H24V24H12Z'/%3E%3C/svg%3E") }
+  #imgEl { position:absolute; top:0; left:0; max-width:none; transform-origin:0 0; pointer-events:none }
+  #three canvas { display:block; width:100%; height:100% }
+  #colorPick { width:34px; height:30px; background:none; border:1px solid var(--line); padding:1px }
+  #info { flex:none; background:var(--ink); color:white; padding:6px 16px; font-size:14px; overflow-wrap:anywhere }
+  #audio { background:var(--night); color:white }
+  #audioWave,#audioFFT { width:100%; min-height:0; display:block }
+  #audioWave { flex:1; margin-block:3vh; cursor:ew-resize }
+  #audioFFT { height:min(18%,110px); border-top:1px solid #46607A }
+  @media(prefers-reduced-motion:reduce) { #audioFFT { display:none } }
+  #audioBar { border-bottom:none; padding:12px 4%; color:var(--text) }
+  #audioBar button { min-width:44px; min-height:44px }
+  #audioPlay { color:var(--ink); background:var(--yellow); border-color:var(--ink) }
+  #audioPlay:hover { background:var(--green) }
+  #audioNotice { text-align:center; padding:10px; color:white; font-size:14px }
+  #audioTime { font-size:16px; color:var(--text); font-weight:500 }
+  main>#err { background:var(--paper); overflow:auto; padding:3vh 6% }
+  #err button,#err h2 { flex:none }
+  #err h2 { font-size:32px; color:var(--error) }
+  #err p { max-width:60ch; white-space:pre-line; overflow:auto }
+  #retry { min-height:44px; background:var(--blue); color:white }
+  #retry:hover { background:var(--ink) }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:50;
+    color:white; background:var(--ink); border:1px solid var(--pale); padding:14px 22px; border-radius:4px;
+    width:max-content; max-width:92vw; max-height:45vh; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; display:none }
 
-  @media (max-width:640px){
-    footer.author-block{flex-direction:column;align-items:center;text-align:center;gap:1rem}
-    article#static-content{padding:1.5rem 1.15rem}
-    header{flex-wrap:wrap}
+  /* Reference and author */
+  #static-content,.author-block,.ow-body { overflow-wrap:anywhere }
+  #static-content { padding:12px 0 70px; line-height:1.65 }
+  #static-content section { display:grid; grid-template-columns:32% 1fr; gap:18px 5%; padding-block:52px; border-bottom:1px solid var(--line) }
+  #static-content h2 { font-size:clamp(35px,3.4vw,48px) }
+  #static-content h3 { font-size:clamp(29px,2.6vw,38px) }
+  #static-content p { max-width:74ch }
+  #static-content section:first-child p { font-size:20px }
+  #static-content ul { padding:0; list-style:none }
+  #static-content .benefits { display:grid; grid-template-columns:1fr 1fr; gap:24px 32px; margin-top:25px }
+  #static-content .benefits strong { font-size:18px }
+  .features p,.supported li { padding-block:12px; border-bottom:1px solid var(--line) }
+  .features p:first-child,.supported li:first-child { padding-top:0 }
+  .features p:last-child,.supported li:last-child { border:0; padding-bottom:0 }
+  .supported li { display:grid; grid-template-columns:clamp(94px,10vw,120px) minmax(0,1fr); gap:10px }
+  .supported code { white-space:nowrap }
+  [itemprop=mainEntity]+[itemprop=mainEntity] { margin-top:24px }
+  [itemprop=mainEntity] h4 { font-size:19px; margin-bottom:6px }
+  [itemprop=acceptedAnswer] { color:var(--muted) }
+  .author-block { display:grid; grid-template-columns:32% 1fr; gap:24px 5%; padding-bottom:72px }
+  .author-block p+p { margin-top:10px }
+  .brand { display:flex; align-items:center; gap:18px; align-self:start; color:var(--muted) }
+  .brand img { display:block; width:124px; height:auto }
+  #modal-about { background:var(--paper); color:var(--text); padding:0; border:1px solid var(--line);
+    width:min(94vw,640px); max-height:90dvh; border-radius:5px }
+  #modal-about::backdrop { background:rgb(6 30 56 / 72%) }
+  #modal-about header { display:flex; align-items:center; justify-content:space-between; padding:10px 4%;
+    position:sticky; top:0; border-bottom:1px solid var(--line); background:var(--glass); font-size:29px }
+  .close { min-width:44px; min-height:44px; font-size:23px }
+  .ow-body { padding:5% }
+  .ow-body h3 { font-size:25px; margin:24px 0 9px }
+  .about-name,.links,.pills { display:flex; flex-wrap:wrap; gap:8px 16px }
+  .about-name,.pills,.ver { color:var(--muted); font-size:14px }
+  .about-name { margin-bottom:14px; align-items:baseline }
+  .about-real { order:-1; font-weight:600; font-size:19px; color:var(--text) }
+  .pills,.ver { margin-top:16px; border-top:1px solid var(--line); padding-top:14px }
+
+  @media(prefers-color-scheme:dark) {
+    .bar { border-bottom:1px solid var(--line) }
+    #chooseFile,#retry { background:var(--yellow); color:var(--ink) }
+    #chooseFile:hover,#retry:hover { background:white }
+    .privacy .glyph { stroke:var(--pale) }
+    .formats svg { color:white }
+  }
+  @media(max-width:1320px) {
+    .formats { gap:16px; grid-template-columns:1.1fr .75fr 1.46fr 1.2fr 1.26fr }
+    .formats li { display:block }
+    .formats svg { margin-bottom:6px }
+  }
+  @media(max-width:1080px) {
+    .actions { align-items:start; flex-direction:column; gap:12px; margin-top:26px }
+    .bar { gap:4px }
+  }
+  @media(min-width:861px) and (max-width:1010px) {
+    .formats { gap:10px; grid-template-columns:1.05fr .7fr 1.48fr 1.2fr 1.26fr }
+    .formats small { font-size:13px }
+  }
+  @media(max-width:860px) {
+    :root { --width:91% }
+    .bar { padding-inline:4.5% }
+    .bar button { padding-inline:7px }
+    .bar h1 { font-size:19px; gap:5px }
+    body:not([data-view=drop]) .bar { position:relative; z-index:5; padding:4px 10px }
+    body:not([data-view=drop]) #moreActions { display:inline-flex; order:2; width:44px; padding:0 }
+    body:not([data-view=drop]) #fileActions { display:none }
+    body:not([data-view=drop]) #moreActions[aria-expanded=true]+#fileActions {
+      display:flex; position:absolute; inset-inline-end:6px; top:100%; flex-direction:column;
+      width:min(320px,calc(100% - 12px)); max-height:72dvh; overflow:auto; padding:6px;
+      border:1px solid #46607A; border-radius:0 0 4px 4px; background:var(--ink) }
+    #fileActions button { justify-content:flex-start; flex:none }
+    #moreActions[aria-expanded=true]+#fileActions #fileLocation:not(:empty) { display:block; overflow-wrap:anywhere; padding:10px;
+      border-bottom:1px solid #46607A; color:var(--pale); user-select:text }
+    .formats { grid-template-columns:1fr; gap:0; padding:14px 0 20px }
+    .formats li { display:flex; align-items:center; padding:10px 0; gap:14px }
+    .formats li+li { border-top:1px solid var(--line) }
+    .formats li div { flex:1; display:grid; align-items:baseline; grid-template-columns:28% 1fr; gap:8px }
+    .formats svg { width:26px; height:26px; margin:0 }
+    .formats small { margin:0 }
+    #static-content section,.author-block { grid-template-columns:1fr; padding-block:32px }
+    #static-content { padding-bottom:0 }
+    .big { font-size:5.95vw }
+  }
+  @media(max-width:700px) {
+    .bar { padding:6px 12px; font-size:14px }
+    .bar .glyph { display:none }
+    .bar .mark { width:22px }
+    .bar h1 { font-size:18px }
+    .stage { grid-template-columns:1fr; text-align:center; gap:18px; padding:38px 0 20px }
+    .big { font-size:clamp(38px,10vw,60px) }
+    .privacy,.actions { justify-content:center; align-items:center; gap:8px }
+    .privacy { margin-top:9px }
+    .actions { margin-top:20px; font-size:14px }
+    #chooseFile { min-height:48px }
+    #drawing { width:min(90%,360px); margin:auto }
+    .formats li div { grid-template-columns:96px minmax(0,1fr) }
+    #static-content .benefits { grid-template-columns:1fr; gap:16px }
+    #static-content section:first-child p { font-size:18px }
+    .y-toolbar,#panel,#imgPanel,#audioBar { padding:6px 9px; gap:4px 8px }
+    #imgInfo { margin:0 }
+    #audioBar .info:last-child { display:none }
+    #md { font-size:17px }
+    #md pre { font-size:14px }
+    .bar #installBtn { border-color:transparent }
+    .bar #installBtn:hover { border-color:var(--pale) }
+    body:not([data-view=drop]) .bar { padding-inline:8px; gap:2px 4px }
+    body:not([data-view=drop]) .bar button,.bar label[for] { padding-inline:6px }
+    #kindBadge { padding-inline:6px 0; margin-inline-start:3px }
+  }
+  @media(max-width:480px) {
+    .bar { gap:1px; padding-inline:7px }
+    .bar button { padding-inline:5px }
+    body:not([data-view=drop]) .bar { font-size:15px }
+    body:not([data-view=drop]) .bar h1 { font-size:0; gap:0 }
+    #kindBadge,.fpath { display:none }
+    .formats li { gap:10px }
+    .formats li div { display:block }
+    .formats small { margin-top:2px }
+    .y-toolbar .spacer { display:none }
+    .y-toolbar select,.y-toolbar button { padding-inline:7px }
+    #mdDirty:empty { display:none }
+    #loading,#err { gap:12px }
+  }
+  @media(max-width:380px) {
+    body[data-view=drop] .bar .mark { display:none }
+    .bar h1 { font-size:16px }
+    .bar button { padding-inline:4px }
+    .bar #installBtn { padding-inline:3px }
+  }
+  @media(pointer:coarse),(max-width:860px) {
+    button,select,main label,.tab-close,body:not([data-view=drop]) .bar button,.bar label[for],.y-node summary { min-height:44px }
+    .tab-close,#imgZoomIn,#imgZoomOut,#colorPick { min-width:44px }
+    #colorPick { height:44px }
+    .tab { padding-block:0; padding-inline-end:0 }
+    .tab-label { min-width:44px }
+    .y-toolbar button,.y-toolbar select { min-width:44px }
   }
 </style>
 </head>
-<body>
+<body data-view="drop">
 
-<header>
-  <h1>localViewer</h1>
+<header class="bar">
+  <h1>
+    <svg class="mark" viewBox="0 0 32 40" fill="white" aria-hidden="true">
+      <defs><clipPath id="pageShape"><path d="M1 1H18L31 14V39H1Z"/></clipPath></defs>
+      <g clip-path="url(#pageShape)">
+        <path d="M1 1H18L31 14V39H1Z"/>
+        <path class="fill" fill="#FFD42A" d="M0 0H32V40H0Z"/>
+      </g>
+      <path d="M18 0V14H32" fill="#0A2B4F" stroke="#0A2B4F" stroke-width="2"/>
+      <path class="check" d="M8 24L14 30L24 19" fill="none" stroke="#0A2B4F" stroke-width="3.5"/>
+    </svg>localViewer
+  </h1>
   <span class="badge" id="kindBadge">no file</span>
   <span class="fileinfo" id="fileInfo" hidden>
-    <span class="fname" id="fileName"></span>
+    <span class="fname" id="fileName" dir="auto"></span>
     <span class="fpath" id="filePath"></span>
   </span>
   <span class="spacer"></span>
-  <button id="openFolderBtn" hidden title="Copy the containing folder path">Open folder</button>
-  <button id="newMdBtn" type="button">New MD</button>
-  <button id="aboutBtn" type="button">About</button>
-  <label for="picker">Open file</label>
+  <button id="moreActions" type="button" aria-controls="fileActions" aria-expanded="false" aria-label="More actions">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>
+    </svg>
+  </button>
+  <div id="fileActions">
+    <span id="fileLocation" dir="auto"></span>
+    <button id="openFolderBtn" hidden title="Copy the containing folder path">Open folder</button>
+    <button id="newMdBtn" type="button"><svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New MD</button>
+    <button id="aboutBtn" type="button">About</button>
+    <button id="installBtn" type="button" hidden><svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Install app</button>
+  </div>
+  <label for="picker" tabindex="0" role="button">Open file</label>
   <input id="picker" type="file" accept=".md,.markdown,.txt,.html,.htm,.yaml,.yml,.csv,.stl,.3mf,.step,.stp,.scad,.gltf,.glb,.svg,.png,.jpg,.jpeg,.gif,.webp,.bmp,.ico,.avif,.mp3,.wav,.ogg,.oga,.m4a,.flac,.aac,.weba,.opus" multiple>
-  <button id="installBtn" type="button" hidden>Install app</button>
 </header>
 
-<nav id="tabbar" role="tablist" hidden></nav>
+<nav id="tabbar" role="tablist" aria-label="Open files" hidden></nav>
 
 <main>
   <section id="mdWrap">
@@ -324,7 +489,7 @@
       <span class="spacer"></span>
       <span id="mdDirty" class="info"></span>
     </div>
-    <article id="md"></article>
+    <article id="md" tabindex="0"></article>
     <textarea id="mdEdit" spellcheck="false" placeholder="Markdown source…" aria-label="Markdown source"></textarea>
   </section>
   <section id="yaml">
@@ -332,7 +497,7 @@
       <button id="yExpand" type="button">Expand all</button>
       <button id="yCollapse" type="button">Collapse all</button>
     </div>
-    <div id="yamlTree" class="y-tree"></div>
+    <div id="yamlTree" tabindex="0" class="y-tree"></div>
   </section>
   <section id="csv">
     <div class="y-toolbar">
@@ -340,7 +505,7 @@
       <span class="spacer"></span>
       <span id="csvInfo" class="info"></span>
     </div>
-    <div id="csvTable" class="csv-scroll"></div>
+    <div id="csvTable" tabindex="0" class="csv-scroll"></div>
   </section>
   <section id="html">
     <div class="y-toolbar">
@@ -353,35 +518,36 @@
     <iframe id="htmlFrame" title="HTML preview"
       sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals"></iframe>
   </section>
+  <div id="imgPanel">
+    <div class="btns">
+      <button id="imgZoomOut" aria-label="Zoom out" type="button" title="Zoom out">&minus;</button>
+      <button id="imgZoomIn" aria-label="Zoom in" type="button" title="Zoom in">+</button>
+    </div>
+    <div class="btns">
+      <button id="imgFit" type="button">Fit</button>
+      <button id="imgActual" type="button">100%</button>
+    </div>
+    <label class="row">Background
+      <select id="imgBg">
+        <option value="bg-dark">Dark</option>
+        <option value="bg-check">Checker</option>
+        <option value="bg-light">Light</option>
+      </select>
+    </label>
+    <div id="imgInfo"></div>
+  </div>
   <div id="image">
     <img id="imgEl" alt="">
-    <div id="imgPanel">
-      <div class="btns">
-        <button id="imgZoomOut" type="button" title="Zoom out">&minus;</button>
-        <button id="imgZoomIn" type="button" title="Zoom in">+</button>
-      </div>
-      <div class="btns">
-        <button id="imgFit" type="button">Fit</button>
-        <button id="imgActual" type="button">100%</button>
-      </div>
-      <label class="row">Background
-        <select id="imgBg">
-          <option value="bg-dark">Dark</option>
-          <option value="bg-check">Checker</option>
-          <option value="bg-light">Light</option>
-        </select>
-      </label>
-    </div>
-    <div id="imgInfo"></div>
   </div>
   <div id="audio">
     <audio id="audioEl" preload="metadata"></audio>
-    <canvas id="audioWave"></canvas>
-    <canvas id="audioFFT"></canvas>
+    <div id="audioNotice" role="status" hidden></div>
+    <canvas id="audioWave" aria-label="Audio waveform"></canvas>
+    <canvas id="audioFFT" aria-label="Frequency spectrum"></canvas>
     <div id="audioBar">
-      <button id="audioBack" type="button" title="Back 10s">&#9664;&#9664;</button>
-      <button id="audioPlay" type="button" title="Play/Pause (Space)">&#9658;</button>
-      <button id="audioFwd" type="button" title="Forward 10s">&#9654;&#9654;</button>
+      <button id="audioBack" aria-label="Back 10 seconds" type="button" title="Back 10s">&#9664;&#9664;</button>
+      <button id="audioPlay" aria-label="Play or pause" type="button" title="Play/Pause (Space)">&#9658;</button>
+      <button id="audioFwd" aria-label="Forward 10 seconds" type="button" title="Forward 10s">&#9654;&#9654;</button>
       <span id="audioTime" class="info">0:00 / 0:00</span>
       <span class="spacer"></span>
       <span class="info">space play/pause &middot; wheel to seek</span>
@@ -389,104 +555,196 @@
   </div>
   <div id="three"></div>
   <div id="panel" hidden>
-    <label>Color <input id="colorPick" type="color" value="#C4B0A0"></label>
+    <label>Color <input id="colorPick" type="color" value="#B8C9D6"></label>
     <label>Wireframe <input id="wireToggle" type="checkbox"></label>
     <label>Grid <input id="gridToggle" type="checkbox" checked></label>
     <button id="fitBtn">Fit view</button>
   </div>
   <div id="info"></div>
-  <div id="err"></div>
-  <div id="loading" role="status" aria-live="polite"><span class="spinner"></span><span id="loadingText">Loading…</span></div>
+  <div id="err" role="alert"><h2>Cannot open file</h2><p id="reason"></p><button id="retry" type="button">Open another file</button></div>
+  <div id="loading" role="status" aria-live="polite"><span id="loadingText">Loading…</span></div>
 </main>
 
 <section id="landing">
   <div id="drop">
-    <div class="big">Drop a <code>.md</code>, <code>.yaml</code>, <code>.csv</code>, <code>.stl</code>, <code>.3mf</code>, <code>.step</code>, <code>.scad</code>, <code>.gltf</code>, <code>.glb</code>, <code>.svg</code>, image, or audio file here</div>
-    <div>or click <strong>Open file</strong>, or pass <code>?src=URL</code> in the address.</div>
-    <div style="opacity:.7">Click <strong>Install app</strong> once — then these files open straight from Explorer via <em>Open with → localViewer</em>.</div>
+    <div class="stage">
+      <div class="invitation">
+        <h2 class="big">Drop a file here</h2>
+        <p class="privacy"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>Files stay on this computer.</p>
+        <div class="actions">
+          <button type="button" id="chooseFile"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19V5h7l2 3h8v3M3 19l3-8h16l-3 8z"/></svg>Open file</button>
+          <span>or pass <code>?src=URL</code> in the address.</span>
+        </div>
+      </div>
+      <div id="drawing">
+        <svg id="level" viewBox="0 0 500 392" fill="none" aria-hidden="true" stroke="#0A2B4F" stroke-width="3" stroke-linejoin="round">
+          <defs>
+            <pattern id="points" width="19" height="19" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1.1" fill="currentColor" stroke="none"/>
+            </pattern>
+            <path id="sheet" d="M151 43Q151 37 157 37H291L349 95V314Q349 320 343 320H157Q151 320 151 314Z"/>
+            <clipPath id="edge"><use href="#sheet" class="tilt"/></clipPath>
+            <path id="ticks" d="M0 0h15M0 12h7M0 24h7M0 36h7M0 48h15M0 60h7M0 72h7M0 84h7M0 96h15M0 108h7M0 120h7M0 132h7M0 144h15"/>
+          </defs>
+          <g color="var(--line)" stroke="currentColor" stroke-width="1.5">
+            <path fill="url(#points)" stroke="none" d="M20 46H480V350H20z"/>
+            <path d="M17 66V45H38M462 45H483V66M17 327V348H38M462 348H483V327"/>
+            <path d="M250 2V370" stroke-dasharray="5 6"/>
+          </g>
+          <g stroke="var(--muted)" stroke-width="1.5">
+            <use href="#ticks" x="50" y="90"/>
+            <use href="#ticks" transform="translate(450 90) scale(-1 1)"/>
+          </g>
+          <!-- A section through the receiving slot. Its front lip covers the foot of the page. -->
+          <path d="M63 315L116 263H384L437 315V341L421 354H79L63 341Z" fill="#0A2B4F"/>
+          <path d="M63 315L116 263H384L437 315Z" fill="#E9F1F1"/>
+          <path d="M103 300L119 285H381L397 300Z" fill="#0A2B4F"/>
+          <svg x="0" y="0" width="500" height="299" overflow="hidden">
+            <g class="tilt">
+              <use href="#sheet" x="8" y="7" fill="#0A2B4F"/>
+              <use href="#sheet" fill="#FFFFFF"/>
+            </g>
+            <g clip-path="url(#edge)">
+              <path class="water" fill="#FFD42A" stroke="#0A2B4F" stroke-width="3" d="M0 0H500V395H0Z"/>
+            </g>
+            <g class="tilt">
+              <use href="#sheet" stroke-width="4"/>
+              <path d="M291 37V95H349Z" fill="#E9F1F1" stroke-width="4"/>
+              <path d="M291 95H348V105Z" fill="#0A2B4F"/>
+              <g stroke-width="3.5">
+                <path d="M178 90L211 72L244 90V128L211 146L178 128Z" fill="#FFFFFF"/>
+                <path d="M211 109L244 90V128L211 146Z" fill="#3DB389"/>
+                <path d="M178 90L211 109V146"/>
+                <path d="M211 72V111M178 128L211 111L244 128" stroke-width="1.6" stroke-dasharray="4 4"/>
+              </g>
+              <path d="M262 123H323M262 138H305M178 166H323M178 181H275" stroke-width="5"/>
+            </g>
+            <g class="water" stroke="var(--guide)" stroke-width="2">
+              <path d="M34 0H466" stroke-dasharray="7 5"/>
+              <path d="M22 -7L35 0L22 7ZM478 -7L465 0L478 7Z" fill="var(--guide)"/>
+            </g>
+            <path d="M250 224V275M229 254L250 275L271 254" stroke-width="10" stroke-linecap="square"/>
+          </svg>
+          <path d="M63 315H437V340H63Z" fill="#FFFFFF"/>
+          <path d="M83 327H133M145 327H156" stroke-width="5"/>
+          <path d="M379 321H416V334H379Z" fill="#3DB389"/>
+          <path d="M124 371H376" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 5"/>
+        </svg>
+      </div>
+    </div>
+    <ul class="formats" aria-label="File types">
+      <li><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M7 3H24L33 12V37H7Z"/><path d="M24 3V12H33" fill="#3DB389"/><path d="M13 17H27M13 23H27M13 29H22"/></svg><div>Documents<small>Markdown, HTML, TXT</small></div></li>
+      <li><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M3 6H37V34H3Z"/><path d="M3 6H37V14H3Z" fill="#3DB389"/><path d="M3 24H37M14 14V34M26 14V34"/></svg><div>Data<small>YAML, CSV</small></div></li>
+      <li><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M4 11L20 2L36 11V29L20 38L4 29Z"/><path d="M20 20L36 11V29L20 38Z" fill="#3DB389"/><path d="M4 11L20 20"/></svg><div>3D models<small>STL, 3MF, STEP, SCAD, glTF, GLB</small></div></li>
+      <li><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M3 5H37V35H3Z"/><circle cx="13" cy="14" r="3.5" fill="#3DB389"/><path d="M3 29L12 22L20 29M16 25L27 15L37 25"/></svg><div>Images<small>SVG, PNG, JPG and more</small></div></li>
+      <li><svg aria-hidden="true" viewBox="0 0 40 40"><path d="M2 17V23M8 11V29M14 3V37M26 9V31M32 13V27M38 18V22"/><path d="M20 6V34" stroke="#3DB389" stroke-width="4"/></svg><div>Audio<small>MP3, WAV, FLAC and more</small></div></li>
+    </ul>
   </div>
+
+  <div class="install-note">Click <strong>Install app</strong> once — then these files open straight from Explorer via <em>Open with → localViewer</em>.</div>
 
   <article id="static-content">
-    <h2>What is localViewer?</h2>
-  <p><strong>localViewer</strong> is a privacy-first file viewer that opens Markdown, YAML, CSV, STL, 3MF, STEP, OpenSCAD, glTF/GLB, image, and audio files directly in your browser — with one guarantee: <strong>files never leave your computer</strong>. No uploads, no servers, no tracking.</p>
-
-  <h3>Why localViewer?</h3>
-  <p>Most online file viewers upload your files to their servers. localViewer processes everything in your browser:</p>
-  <ul>
-    <li><strong>Private by default</strong> — Your CAD files, design documents, and data stay on your device.</li>
-    <li><strong>Works offline</strong> — After first load, the app works completely offline as a PWA.</li>
-    <li><strong>No installation needed</strong> — Open in any modern browser; optional desktop app on Windows via PWA install.</li>
-    <li><strong>Fast</strong> — No server round-trips; file rendering happens instantly on your hardware.</li>
-  </ul>
-
-  <h3>Supported Formats</h3>
-  <ul>
-    <li><strong>Documents:</strong> Markdown (`.md`, `.markdown`, `.txt`)</li>
-    <li><strong>Data:</strong> YAML (`.yaml`, `.yml`), CSV (`.csv`)</li>
-    <li><strong>3D Models:</strong> STL (`.stl`), 3MF (`.3mf`), STEP/STP (`.step`, `.stp`), OpenSCAD (`.scad`), glTF/GLB (`.gltf`, `.glb`)</li>
-    <li><strong>Images:</strong> SVG, PNG, JPG, GIF, WebP, BMP, ICO, AVIF</li>
-    <li><strong>Audio:</strong> MP3, WAV, OGG, M4A, FLAC, AAC, WEBA, OPUS</li>
-  </ul>
-
-  <h3>Features</h3>
-  <p><strong>Markdown:</strong> Render, edit, save, and auto-align right-to-left / left-to-right text (supports Hebrew, Arabic, English mixed).</p>
-  <p><strong>YAML:</strong> Collapsible tree with expand/collapse controls for deep structures.</p>
-  <p><strong>CSV:</strong> Renders as a sortable table; auto-detects delimiters (comma, semicolon, tab).</p>
-  <p><strong>3D Models:</strong> STL, 3MF, and STEP files render in a WebGL viewer with color, wireframe, grid, and fit-to-view controls. 3MF slicer projects (Bambu Studio, PrusaSlicer) with multi-part geometry are fully supported.</p>
-  <p><strong>glTF/GLB:</strong> Renders the scene with its own materials and textures as authored (self-contained `.glb` recommended; `.gltf` files that reference external `.bin`/texture files can't be resolved from a single dropped file).</p>
-  <p><strong>OpenSCAD:</strong> Compile `.scad` files in the browser and view the result in the 3D viewer.</p>
-  <p><strong>Images:</strong> Pan, zoom, and inspect transparency with background toggles.</p>
-  <p><strong>Audio:</strong> Waveform overview with live FFT, play/pause, and skip &plusmn;10s controls.</p>
-  <p><strong>Multi-tab:</strong> Open multiple files at once; each opens in its own tab.</p>
-  <p><strong>Windows integration:</strong> Install as a PWA or register a per-user "Open with → localViewer" in File Explorer.</p>
-
-  <h3>How It Works</h3>
-  <p>localViewer is a static single-page app with no build step. When you open a file, the browser detects the file type and routes it to the appropriate loader: <em>marked</em> for Markdown, <em>js-yaml</em> for YAML, a hand-written parser for CSV, <em>three.js</em> + <em>ThreeMFLoader</em> for 3MF, <em>occt-import-js</em> (OpenCascade WASM) for STEP, <em>GLTFLoader</em> for glTF/GLB, and <em>openscad-wasm</em> for OpenSCAD. 3D models render in a Three.js WebGL canvas with interactive controls. All processing happens on your device; nothing is sent to any server.</p>
-
-  <h3>FAQ</h3>
-  <div itemscope itemtype="https://schema.org/FAQPage">
-    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
-      <h4 itemprop="name">Is my data secure?</h4>
-      <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
-        <p itemprop="text">Yes. All file processing happens in your browser on your device. Nothing is uploaded to any server, and there are no network requests for your file content. You can verify this by opening DevTools → Network tab and opening a file — no requests for your file data will appear.</p>
+    <section class="intro">
+      <h2>What is localViewer?</h2>
+      <div>
+        <p><strong>localViewer</strong> is a privacy-first file viewer that opens Markdown, YAML, CSV, STL, 3MF, STEP, OpenSCAD, glTF/GLB, image, and audio files directly in your browser — with one guarantee: <strong>files never leave your computer</strong>. No uploads, no servers, no tracking.</p>
       </div>
-    </div>
-    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
-      <h4 itemprop="name">Does it work offline?</h4>
-      <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
-        <p itemprop="text">Yes. After your first visit, localViewer registers as a PWA (Progressive Web App) and caches the app shell, three.js, marked, and other libraries. Subsequent visits work completely offline. Large libraries like the STEP importer (occt-import-js, ~7 MB) are fetched lazily on first use and then cached.</p>
+    </section>
+    <section class="why">
+      <h3>Why localViewer?</h3>
+      <div>
+        <p>Most online file viewers upload your files to their servers. localViewer processes everything in your browser:</p>
+        <ul class="benefits">
+          <li><strong>Private by default</strong> — Your CAD files, design documents, and data stay on your device.</li>
+          <li><strong>Works offline</strong> — After first load, the app works completely offline as a PWA.</li>
+          <li><strong>No installation needed</strong> — Open in any modern browser; optional desktop app on Windows via PWA install.</li>
+          <li><strong>Fast</strong> — No server round-trips; file rendering happens instantly on your hardware.</li>
+        </ul>
       </div>
-    </div>
-    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
-      <h4 itemprop="name">Can I edit Markdown files?</h4>
-      <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
-        <p itemprop="text">Yes. Click <strong>Edit</strong> to toggle between preview and source; click <strong>Save</strong> to write back to the original file (if you installed it as an app) or open a Save-As dialog. You can also create new Markdown files with <strong>New MD</strong>.</p>
+    </section>
+    <section class="supported">
+      <h3>Supported Formats</h3>
+      <div>
+        <ul>
+          <li><strong>Documents:</strong> <span>Markdown (<code>.md</code>, <code>.markdown</code>, <code>.txt</code>), HTML (<code>.html</code>, <code>.htm</code>)</span></li>
+          <li><strong>Data:</strong> <span>YAML (<code>.yaml</code>, <code>.yml</code>), CSV (<code>.csv</code>)</span></li>
+          <li><strong>3D Models:</strong> <span>STL (<code>.stl</code>), 3MF (<code>.3mf</code>), STEP/STP (<code>.step</code>, <code>.stp</code>), OpenSCAD (<code>.scad</code>), glTF/GLB (<code>.gltf</code>, <code>.glb</code>)</span></li>
+          <li><strong>Images:</strong> <span>SVG, PNG, JPG, GIF, WebP, BMP, ICO, AVIF</span></li>
+          <li><strong>Audio:</strong> <span>MP3, WAV, OGG, M4A, FLAC, AAC, WEBA, OPUS</span></li>
+        </ul>
       </div>
-    </div>
-    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
-      <h4 itemprop="name">How do I use it on Windows?</h4>
-      <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
-        <p itemprop="text">Three ways: (1) Open the URL in a browser and drag-drop files; (2) Click <strong>Install app</strong> in the header to install as a PWA, then right-click a file → Open with → localViewer; (3) Use the PowerShell helper in the repo's <code>tools/</code> folder to register "Open with → localViewer" manually.</p>
+    </section>
+    <section class="features">
+      <h3>Features</h3>
+      <div>
+        <p><strong>Markdown:</strong> Render, edit, save, and auto-align right-to-left / left-to-right text (supports Hebrew, Arabic, English mixed).</p>
+        <p><strong>YAML:</strong> Collapsible tree with expand/collapse controls for deep structures.</p>
+        <p><strong>CSV:</strong> Renders as a sortable table; auto-detects delimiters (comma, semicolon, tab).</p>
+        <p><strong>3D Models:</strong> STL, 3MF, and STEP files render in a WebGL viewer with color, wireframe, grid, and fit-to-view controls. 3MF slicer projects (Bambu Studio, PrusaSlicer) with multi-part geometry are fully supported.</p>
+        <p><strong>glTF/GLB:</strong> Renders the scene with its own materials and textures as authored (self-contained <code>.glb</code> recommended; <code>.gltf</code> files that reference external <code>.bin</code>/texture files can't be resolved from a single dropped file).</p>
+        <p><strong>OpenSCAD:</strong> Compile <code>.scad</code> files in the browser and view the result in the 3D viewer.</p>
+        <p><strong>Images:</strong> Pan, zoom, and inspect transparency with background toggles.</p>
+        <p><strong>Audio:</strong> Waveform overview with live FFT, play/pause, and skip &plusmn;10s controls.</p>
+        <p><strong>Multi-tab:</strong> Open multiple files at once; each opens in its own tab.</p>
+        <p><strong>Windows integration:</strong> Install as a PWA or register a per-user "Open with → localViewer" in File Explorer.</p>
       </div>
-    </div>
-    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
-      <h4 itemprop="name">Can I use it on Android?</h4>
-      <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
-        <p itemprop="text">Yes. Open the URL on Android → menu → <strong>Add to Home screen</strong>, then open files via the file manager or by downloading them and selecting localViewer as the default viewer.</p>
+    </section>
+    <section class="method">
+      <h3>How It Works</h3>
+      <div>
+        <p>localViewer is a static single-page app with no build step. When you open a file, the browser detects the file type and routes it to the appropriate loader: <em>marked</em> for Markdown, <em>js-yaml</em> for YAML, a hand-written parser for CSV, <em>three.js</em> + <em>ThreeMFLoader</em> for 3MF, <em>occt-import-js</em> (OpenCascade WASM) for STEP, <em>GLTFLoader</em> for glTF/GLB, and <em>openscad-wasm</em> for OpenSCAD. 3D models render in a Three.js WebGL canvas with interactive controls. All processing happens on your device; nothing is sent to any server.</p>
       </div>
-    </div>
-    <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
-      <h4 itemprop="name">What about multi-part 3MF files?</h4>
-      <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
-        <p itemprop="text">localViewer fully supports 3MF production extension multi-part files from slicer projects (Bambu Studio, OrcaSlicer, PrusaSlicer). These files split object geometry across multiple <code>.model</code> files within the archive; localViewer resolves and combines them so you see the complete assembly.</p>
+    </section>
+    <section class="faq">
+      <h3>FAQ</h3>
+      <div>
+        <div itemscope itemtype="https://schema.org/FAQPage">
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+            <h4 itemprop="name">Is my data secure?</h4>
+            <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <p itemprop="text">Yes. All file processing happens in your browser on your device. Nothing is uploaded to any server, and there are no network requests for your file content. You can verify this by opening DevTools → Network tab and opening a file — no requests for your file data will appear.</p>
+            </div>
+          </div>
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+            <h4 itemprop="name">Does it work offline?</h4>
+            <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <p itemprop="text">Yes. After your first visit, localViewer registers as a PWA (Progressive Web App) and caches the app shell, three.js, marked, and other libraries. Subsequent visits work completely offline. Large libraries like the STEP importer (occt-import-js, ~7 MB) are fetched lazily on first use and then cached.</p>
+            </div>
+          </div>
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+            <h4 itemprop="name">Can I edit Markdown files?</h4>
+            <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <p itemprop="text">Yes. Click <strong>Edit</strong> to toggle between preview and source; click <strong>Save</strong> to write back to the original file (if you installed it as an app) or open a Save-As dialog. You can also create new Markdown files with <strong>New MD</strong>.</p>
+            </div>
+          </div>
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+            <h4 itemprop="name">How do I use it on Windows?</h4>
+            <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <p itemprop="text">Three ways: (1) Open the URL in a browser and drag-drop files; (2) Click <strong>Install app</strong> in the header to install as a PWA, then right-click a file → Open with → localViewer; (3) Use the PowerShell helper in the repo's <code>tools/</code> folder to register "Open with → localViewer" manually.</p>
+            </div>
+          </div>
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+            <h4 itemprop="name">Can I use it on Android?</h4>
+            <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <p itemprop="text">Yes. Open the URL on Android → menu → <strong>Add to Home screen</strong>, then open files via the file manager or by downloading them and selecting localViewer as the default viewer.</p>
+            </div>
+          </div>
+          <div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+            <h4 itemprop="name">What about multi-part 3MF files?</h4>
+            <div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer">
+              <p itemprop="text">localViewer fully supports 3MF production extension multi-part files from slicer projects (Bambu Studio, OrcaSlicer, PrusaSlicer). These files split object geometry across multiple `.model` files within the archive; localViewer resolves and combines them so you see the complete assembly.</p>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
-</article>
+    </section>
+  </article>
 
   <footer class="author-block">
-    <img src="https://amitkuzi.com/_astro/amit-kuzi.DEkYsGp__Z2mw0Ne.webp" alt="Amit Kuzi"
-         width="72" height="72" loading="lazy">
+    <div class="brand">by <picture>
+      <source media="(prefers-color-scheme:dark)" srcset="assets/brand/logo-on-dark.svg">
+      <img src="assets/brand/logo.svg" width="124" height="61" alt="KUZI WORKS">
+    </picture></div>
     <div>
       <p><strong>Built by <a href="https://amitkuzi.com" rel="author">Amit Kuzi</a></strong> — Software Architect &amp; Engineering Consultant</p>
       <p>Amit Kuzi is an independent software architect in Holon, Israel. He has been building
@@ -502,16 +760,16 @@
   </footer>
 </section>
 
-<dialog id="modal-about">
+<div id="dragSurface" role="status"><strong id="releaseText">Release to open</strong></div>
+
+<dialog id="modal-about" aria-label="About localViewer">
   <header>
     <h2>About localViewer</h2>
     <button class="close" type="button" aria-label="Close">&times;</button>
   </header>
   <div class="ow-body">
     <div class="about-identity">
-      <img src="https://amitkuzi.com/_astro/amit-kuzi.DEkYsGp__Z2mw0Ne.webp" alt="Amit Kuzi"
-           class="about-avatar" width="76" height="76"
-           onerror="this.outerHTML='&lt;div class=&quot;about-avatar fallback&quot;&gt;AK&lt;/div&gt;'">
+
       <div class="about-name">
         <span class="about-handle">@Amitkuzi</span>
         <span class="about-real">Amit Kuzi</span>
@@ -554,7 +812,7 @@
       <code>.3mf</code> and friends. After the first load it works fully offline.
     </p>
 
-    <p class="ver">localViewer · <span id="appVersion">v1.7.0 · 2026-11-25</span> · CC BY 4.0</p>
+    <p class="ver">localViewer · <span id="appVersion">v1.8.0 · 2026-12-23</span> · CC BY 4.0</p>
   </div>
 </dialog>
 
@@ -562,10 +820,7 @@
      to lazily instantiate the OpenCascade WASM build for STEP import. -->
 <script src="https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js"></script>
 <script type="module" src="app.js"></script>
-<div id="toast" style="position:fixed;left:50%;bottom:1.25rem;transform:translateX(-50%);
-  background:#16321f;color:#cfeede;border:1px solid #2e6b45;border-radius:10px;
-  padding:.6rem .9rem;font:14px/1.4 system-ui;max-width:90vw;display:none;z-index:50;
-  box-shadow:0 6px 24px rgba(0,0,0,.4)"></div>
+<div id="toast" role="status"></div>
 
 <script>
   // PWA install hook
@@ -586,10 +841,14 @@
       showToast('Use the install icon in the address bar, then localViewer will register for .md/.stl/.3mf.');
       return;
     }
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    deferredPrompt = null;
-    if (outcome === 'accepted') btn.hidden = true;
+    try {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      if (outcome === 'accepted') btn.hidden = true;
+    } catch {
+      showToast('The browser could not show the install prompt. Try Install app from the browser menu.');
+    }
   });
 
   // After install, Edge registers file_handlers from the manifest automatically.

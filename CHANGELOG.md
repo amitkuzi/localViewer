@@ -3,6 +3,14 @@
 Version and release date come from [`src/version.js`](src/version.js) (the
 canonical source); `package.json` and the About dialog are kept in sync.
 
+## 1.8.0 — 2026-12-23
+
+### Changed
+- New file drop surface with a level that responds to dragging, reading and opening a file.
+- Compact viewer controls, bilingual document typography, new data and media surfaces, and automatic light and dark themes.
+- Single-row phone header, clearer Markdown checklists, right-aligned numeric CSV columns and aspect-aware 3D framing.
+- Updated app icon, self-hosted fonts and offline shell.
+
 ## 1.7.0 — 2026-11-25
 
 ### Added

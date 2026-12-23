@@ -21,6 +21,7 @@ import { findRootFor, saveRoot, ensureRead, fileAt } from './src/fsroots.js';
 import { VERSION, RELEASE_DATE } from './src/version.js';
 import { parse3MFParts } from './src/threemf.js';
 import { computePeaks, formatTime } from './src/audioview.js';
+import { modelFrame } from './src/framing.js';
 
 const $ = (id) => document.getElementById(id);
 const drop = $('drop'), mdWrap = $('mdWrap'), mdEl = $('md'), mdEdit = $('mdEdit'),
@@ -50,12 +51,38 @@ const store = new TabStore();
 
 let renderer, scene, camera, controls, currentMesh, gridHelper;
 
+// On small work surfaces the same controls move into a disclosure.
+const moreActions = $('moreActions'), fileActions = $('fileActions');
+function setActionsOpen(open) {
+  if (moreActions.getAttribute('aria-expanded') === String(open)) return;
+  moreActions.setAttribute('aria-expanded', String(open));
+  $('fileLocation').textContent = open && !fileInfo.hidden ? filePath.textContent || fileName.textContent : '';
+}
+moreActions.addEventListener('click', () => setActionsOpen(moreActions.getAttribute('aria-expanded') !== 'true'));
+fileActions.addEventListener('click', e => {
+  if (e.target.closest('button')) setActionsOpen(false);
+});
+function dismissActions(e) {
+  if (!moreActions.contains(e.target) && !fileActions.contains(e.target)) setActionsOpen(false);
+}
+document.addEventListener('pointerdown', dismissActions);
+document.addEventListener('focusin', dismissActions);
+document.querySelector('.bar').addEventListener('keydown', e => {
+  if (e.key === 'Escape' && moreActions.getAttribute('aria-expanded') === 'true') {
+    setActionsOpen(false);
+    moreActions.focus();
+  }
+});
+
 // ---- view switching ----
 function show(view) {
+  setActionsOpen(false);
   // Landing (drop hero + prose) and the viewer area are siblings, never stacked.
   const isDrop = view === 'drop';
+  document.body.dataset.view = view;
+  placeLevel();
   $('landing').style.display = isDrop ? 'block' : 'none';
-  document.querySelector('main').style.display = isDrop ? 'none' : 'block';
+  document.querySelector('main').style.display = isDrop ? 'none' : 'flex';
   mdWrap.style.display  = view === 'md'    ? 'flex' : 'none';
   yamlEl.style.display  = view === 'yaml'  ? 'flex' : 'none';
   htmlViewEl.style.display = view === 'html' ? 'flex' : 'none';
@@ -68,7 +95,10 @@ function show(view) {
   $('loading').style.display = view === 'loading' ? 'flex' : 'none';
   info.style.display    = view === '3d'    ? 'block': 'none';
 }
-function showError(msg) { err.textContent = msg; show('err'); }
+function showError(msg, recovery = 'Check the file format and permissions, then reopen the file.') {
+  $('reason').textContent = msg + '\n\n' + recovery;
+  show('err');
+}
 
 // ---- YAML ----
 function renderYamlDoc(text) {
@@ -76,7 +106,9 @@ function renderYamlDoc(text) {
   try {
     value = parseYaml(text);
   } catch (e) {
-    return showError('Invalid YAML\n\n' + (e.message || e));
+    const line = e.mark ? ' at line ' + (e.mark.line + 1) + ', column ' + (e.mark.column + 1) : '';
+    return showError('Invalid YAML' + line + '. ' + (e.reason || 'The document could not be parsed.'),
+      'Check the indentation and punctuation, then reopen the file.');
   }
   renderYamlValue(yamlTree, value);
   show('yaml');
@@ -225,7 +257,7 @@ async function saveActiveMd() {
     renderTabBar(tabbar, store, tabBarHandlers);
     showToast('Saved ' + tab.name);
   } catch (e) {
-    if (e.name !== 'AbortError') showToast('Save failed: ' + (e.message || e));
+    if (e.name !== 'AbortError') showToast('Save failed: ' + (e.message || e) + '. Check write access or save a copy in another folder.');
   }
 }
 mdSaveBtn.addEventListener('click', saveActiveMd);
@@ -526,7 +558,8 @@ function renderImage(url) {
     imgView.natH = imgEl.naturalHeight || imgEl.height || 300;
     fitImg();
   };
-  imgEl.onerror = () => showError('Could not decode this image.');
+  imgEl.onerror = () => showError('Could not decode this image.', 'Check the image in another viewer or export a fresh PNG.');
+  imgEl.alt = store.active?.name || 'Image preview';
   imgEl.src = url;
   show('image');
 }
@@ -592,13 +625,16 @@ function drawWaveform(peaks, duration) {
   const { ctx, w, h } = sizeCanvas(audioWave);
   ctx.clearRect(0, 0, w, h);
   const mid = h / 2, n = peaks.mins.length, barW = Math.max(1, w / n);
-  ctx.fillStyle = '#C4785A';
+  const playhead = duration ? audioEl.currentTime / duration : 0;
+  const played = Math.ceil(n * playhead);
+  ctx.fillStyle = '#FFD42A';
   for (let i = 0; i < n; i++) {
+    if (i === played) ctx.fillStyle = '#B8C9D6';
     const y1 = mid - peaks.maxs[i] * mid, y2 = mid - peaks.mins[i] * mid;
     ctx.fillRect((i / n) * w, y1, barW, Math.max(1, y2 - y1));
   }
   if (duration) {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect((audioEl.currentTime / duration) * w, 0, 1.5, h);
   }
 }
@@ -610,7 +646,7 @@ function drawFFT() {
   const data = new Uint8Array(analyser.frequencyBinCount);
   analyser.getByteFrequencyData(data);
   const barW = w / data.length;
-  ctx.fillStyle = '#C4785A';
+  ctx.fillStyle = '#3DB389';
   for (let i = 0; i < data.length; i++) {
     const bh = (data[i] / 255) * h;
     ctx.fillRect(i * barW, h - bh, Math.max(1, barW - 1), bh);
@@ -625,10 +661,22 @@ function audioLoop() {
   const tab = store.active;
   if (tab?.kind === 'audio') {
     if (tab.payload.peaks) drawWaveform(tab.payload.peaks, tab.payload.duration);
-    drawFFT();
+    if (audioFFT.clientHeight) drawFFT();
     updateAudioTime();
   }
   requestAnimationFrame(audioLoop);
+}
+
+const missingWaves = new WeakSet();
+function showWaveformState(tab) {
+  const notice = $('audioNotice');
+  notice.hidden = !!tab.payload.peaks;
+  notice.textContent = tab.payload.peaks ? '' : !missingWaves.has(tab.payload)
+    ? 'Reading waveform…'
+    : 'The browser could not decode the waveform. Try playing the file or export it as WAV.';
+  if (!notice.hidden) {
+    audioWave.getContext('2d').clearRect(0, 0, audioWave.width, audioWave.height);
+  }
 }
 
 async function decodeWaveform(tab) {
@@ -639,6 +687,9 @@ async function decodeWaveform(tab) {
     tab.payload.peaks = computePeaks(audioBuffer.getChannelData(0), width);
   } catch (e) {
     console.error(e);
+    missingWaves.add(tab.payload);
+  } finally {
+    if (store.active === tab) showWaveformState(tab);
   }
 }
 
@@ -649,9 +700,17 @@ function renderAudio(tab) {
     tab.payload.decoding = true;
     decodeWaveform(tab);
   }
+  showWaveformState(tab);
   updateAudioTime();
   show('audio');
 }
+
+audioEl.addEventListener('error', () => {
+  if (store.active?.kind !== 'audio' || audioEl.src !== store.active.payload?.url) return;
+  const reason = audioEl.error?.code === 4 ? 'The browser does not support this audio source.'
+    : audioEl.error?.code === 3 ? 'The browser could not decode the audio.' : 'Audio playback failed for an unknown reason.';
+  showError(reason, 'Try a fresh copy or export the audio as WAV or MP3.');
+});
 
 audioPlayBtn.addEventListener('click', () => {
   audioCtx?.resume();
@@ -688,29 +747,35 @@ window.addEventListener('keydown', (e) => {
 function ensureThree() {
   if (renderer) return;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x17130F);
+  scene.background = new THREE.Color(0x061E38);
 
-  camera = new THREE.PerspectiveCamera(50, 1, 0.1, 5000);
+  camera = new THREE.PerspectiveCamera(32, 1, 0.1, 5000);
   camera.position.set(120, 100, 140);
 
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.domElement.setAttribute('aria-label', '3D model');
   threeEl.appendChild(renderer.domElement);
 
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
+  controls.enableDamping = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-  const key = new THREE.DirectionalLight(0xffffff, 0.9);
-  key.position.set(200, 300, 200); scene.add(key);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.35);
-  fill.position.set(-200, 100, -100); scene.add(fill);
+  // The key favours the front face. The cool light grazes the opposite
+  // side, so the two visible walls don't receive identical illumination.
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x46607A, 1.05));
+  const key = new THREE.DirectionalLight(0xffffff, 3.15);
+  key.position.set(-3, 6, 4); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xB8C9D6, 1.65);
+  rim.position.set(4, 1, -5); scene.add(rim);
 
-  gridHelper = new THREE.GridHelper(400, 40, 0x3A322A, 0x241E19);
+  gridHelper = new THREE.GridHelper(400, 40, 0x46607A, 0x173B5C);
+  gridHelper.material.transparent = true;
+  gridHelper.material.opacity = 0.65;
   scene.add(gridHelper);
 
   const resize = () => {
     const r = threeEl.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     renderer.setSize(r.width, r.height, false);
     camera.aspect = r.width / r.height;
     camera.updateProjectionMatrix();
@@ -760,6 +825,7 @@ function applyWire(on) {
   if (!currentMesh) return;
   currentMesh.traverse?.((o) => {
     if (o.isMesh && o.material) o.material.wireframe = on;
+    if (o.isLineSegments && o.userData.viewerCreases) o.visible = !on;
   });
 }
 
@@ -768,25 +834,61 @@ function fitView() {
   const box = new THREE.Box3().setFromObject(currentMesh);
   // An empty box (e.g. a glTF scene with no mesh geometry — only lights/cameras)
   // leaves min/max at +/-Infinity, which would otherwise propagate as NaN.
-  if (box.isEmpty()) { info.textContent = 'No visible geometry in this file.'; return; }
+  if (box.isEmpty()) { info.textContent = 'No visible geometry in this file. Export a scene with a mesh and reopen it.'; return; }
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const maxDim = Math.max(size.x, size.y, size.z) || 1;
-  const fov = camera.fov * (Math.PI / 180);
-  const dist = (maxDim / (2 * Math.tan(fov / 2))) * 1.8;
-  camera.position.copy(center).add(new THREE.Vector3(dist, dist*0.8, dist));
-  controls.target.copy(center);
-  camera.near = Math.max(0.1, dist/1000);
-  camera.far  = dist * 100;
-  camera.updateProjectionMatrix();
-  // adjust grid size
-  const gridSize = Math.max(maxDim * 2, 50);
-  gridHelper.scale.set(gridSize/400, 1, gridSize/400);
-  gridHelper.position.y = box.min.y;
-  // info
   info.textContent =
     `size  ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} mm\n` +
     `bbox  min(${box.min.x.toFixed(1)}, ${box.min.y.toFixed(1)}, ${box.min.z.toFixed(1)})`;
+
+  // The first fit happens before ResizeObserver sees the unhidden canvas.
+  const { width, height } = threeEl.getBoundingClientRect();
+  if (width && height) camera.aspect = width / height;
+  const { distance, direction } = modelFrame(size, camera.aspect, camera.fov);
+  camera.position.set(...direction).multiplyScalar(distance).add(center);
+  controls.target.copy(center);
+  camera.near = distance / 2000;
+  camera.far = distance * 100;
+  camera.updateProjectionMatrix();
+  controls.update();
+  const gridSize = (Math.max(size.x, size.y, size.z) || 1) * 2;
+  gridHelper.scale.set(gridSize / 400, 1, gridSize / 400);
+  gridHelper.position.set(center.x, box.min.y, center.z);
+}
+
+function technicalMaterial() {
+  return new THREE.MeshStandardMaterial({
+    color: $('colorPick').value, metalness: 0, roughness: 0.58,
+    wireframe: $('wireToggle').checked, side: THREE.DoubleSide
+  });
+}
+
+// Creases distinguish hard edges without drawing every triangle. Skip
+// the extra topology pass altogether for large parts and assemblies.
+function showTechnicalModel(model) {
+  const parts = [];
+  let triangles = 0;
+  model.traverse(part => {
+    if (!part.isMesh) return;
+    parts.push(part);
+    triangles += (part.geometry.index || part.geometry.attributes.position).count / 3;
+  });
+  if (triangles <= 50000 && parts.length <= 128) {
+    for (const part of parts) {
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(part.geometry, 32),
+        new THREE.LineBasicMaterial({ color: 0x0A2B4F }));
+      edges.userData.viewerCreases = true;
+      edges.visible = !part.material.wireframe;
+      part.material.polygonOffset = true;
+      part.material.polygonOffsetFactor = 1;
+      part.material.polygonOffsetUnits = 1;
+      part.add(edges);
+    }
+  }
+  currentMesh = model;
+  scene.add(model);
+  show('3d');
+  fitView();
 }
 
 // `data` is an ArrayBuffer (binary STL) or a string (ASCII STL, e.g. what the
@@ -806,12 +908,7 @@ function showGeometry(geom, zUp = false) {
   geom.center();
   const box = new THREE.Box3().setFromBufferAttribute(geom.attributes.position);
   geom.translate(0, -box.min.y, 0);
-  const mat = new THREE.MeshStandardMaterial({
-    color: $('colorPick').value, metalness: 0.05, roughness: 0.75, flatShading: false
-  });
-  currentMesh = new THREE.Mesh(geom, mat);
-  scene.add(currentMesh);
-  show('3d'); fitView();
+  showTechnicalModel(new THREE.Mesh(geom, technicalMaterial()));
 }
 
 // three's ThreeMFLoader can't follow the production extension's cross-part
@@ -869,15 +966,11 @@ async function loadSTEP(buffer) {
         geom.computeVertexNormals();
       }
       geom.setIndex(new THREE.BufferAttribute(new Uint32Array(mesh.index.array), 1));
-      const mat = new THREE.MeshStandardMaterial({ metalness: 0.05, roughness: 0.75 });
-      group.add(new THREE.Mesh(geom, mat));
+      group.add(new THREE.Mesh(geom, technicalMaterial()));
     }
     // STEP (like 3MF) is Z-up by convention in CAD tools; convert to Y-up.
     group.rotation.x = -Math.PI / 2;
-    scene.add(group);
-    currentMesh = group;
-    applyColor($('colorPick').value);
-    show('3d'); fitView();
+    showTechnicalModel(group);
   } catch (e) {
     console.error(e);
     showError('Failed to load STEP file.\n\n' + (e.message || e));
@@ -925,7 +1018,8 @@ function ensureScad() {
 }
 
 async function loadSCAD(text) {
-  showToast('Compiling OpenSCAD… the first run downloads the ~14 MB engine.', 20000);
+  $('loadingText').textContent = 'Compiling OpenSCAD… the first run downloads the ~14 MB engine.';
+  show('loading');
   try {
     const scad = await ensureScad();
     scadLog = [];
@@ -933,9 +1027,15 @@ async function loadSCAD(text) {
     await loadSTL(stl, true); // OpenSCAD is Z-up
   } catch (e) {
     console.error(e);
-    showError('OpenSCAD could not compile this file.\n\n'
-      + (scadLog.join('\n') || e.message || e));
+    showError('OpenSCAD could not compile this file.',
+      'Check the source in OpenSCAD and include any dependencies in the same file. The first run also needs a connection.');
   }
+}
+
+function modelError(tab) {
+  if (store.active !== tab) return;
+  showError('The ' + tab.kind.toUpperCase() + ' preview could not be created. The cause is unknown.',
+    'Check that WebGL is available and the file opens in a model editor, then try again.');
 }
 
 // ---- tabs: render the active document, redraw the tab strip ----
@@ -960,10 +1060,10 @@ function renderActive() {
   else if (tab.kind === 'csv') renderCsvDoc(tab.payload.text);
   else if (tab.kind === 'image') renderImage(tab.payload.url);
   else if (tab.kind === 'audio') renderAudio(tab);
-  else if (tab.kind === 'stl') loadSTL(tab.payload.buffer);
-  else if (tab.kind === '3mf') load3MF(tab.payload.buffer);
-  else if (tab.kind === 'step') loadSTEP(tab.payload.buffer);
-  else if (tab.kind === 'gltf') loadGLTF(tab.payload.buffer);
+  else if (tab.kind === 'stl') loadSTL(tab.payload.buffer).catch(() => modelError(tab));
+  else if (tab.kind === '3mf') load3MF(tab.payload.buffer).catch(() => modelError(tab));
+  else if (tab.kind === 'step') loadSTEP(tab.payload.buffer).catch(() => modelError(tab));
+  else if (tab.kind === 'gltf') loadGLTF(tab.payload.buffer).catch(() => modelError(tab));
   else if (tab.kind === 'scad') loadSCAD(tab.payload.text);
 }
 
@@ -1008,7 +1108,7 @@ async function loadFromBlob(name, blob, source, handle, { link = null, hash = ''
   const meta = fileMeta(name, source);
   if (!meta.kind) {
     kindBadge.textContent = 'unknown';
-    return showError(`Unsupported file: ${name}\nSupported: .md, .html, .yaml, .csv, .stl, .3mf, .step, .stp, .scad, .gltf, .glb, .svg, images, audio`);
+    return showError(`Unsupported file: ${name}`, 'Choose a supported file or export a copy in one of these formats. ' + SUPPORTED_HINT);
   }
   // Prior tab for the same source: free its object URL before replacing it.
   const prior = store.tabs.find(t => t.source === meta.source);
@@ -1049,7 +1149,7 @@ async function loadFromURL(url, sourceOverride) {
   const name = (sourceOverride ? basename(sourceOverride) : url.split(/[?#]/)[0].split('/').pop())
     || 'remote';
   const res = await fetch(url);
-  if (!res.ok) return showError(`Fetch failed: HTTP ${res.status}\n${url}`);
+  if (!res.ok) return showError(`Fetch failed: HTTP ${res.status}.`, 'Check the address and access permissions, then try again.');
   const blob = await res.blob();
   // Absolute URL as the identity, so a link back to this file re-uses its tab.
   const absURL = new URL(url, location.href).href;
@@ -1067,10 +1167,46 @@ picker.addEventListener('change', (e) => {
   e.target.value = ''; // allow re-opening the same file
 });
 
-['dragenter','dragover'].forEach(ev =>
-  window.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave','drop'].forEach(ev =>
-  window.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+// Only the paper rotates. The horizontal cut marks a state, never an estimated percentage.
+const level = $('level');
+const drawing = $('drawing');
+const dragSurface = $('dragSurface');
+let dragDepth = 0;
+
+function placeLevel() {
+  const host = document.body.classList.contains('dragging-file')
+    ? dragSurface : document.body.dataset.view === 'loading' ? $('loading') : drawing;
+  if (level.parentNode !== host) host.prepend(level);
+}
+
+function showDropTarget(e) {
+  e.preventDefault();
+  if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+  if (e.type === 'dragenter') dragDepth++;
+  const tilt = Math.max(-16, Math.min(16, 32 * (e.clientX / window.innerWidth - 0.5)));
+  dragSurface.style.setProperty('--angle', tilt + 'deg');
+  if (drop.classList.contains('over')) return;
+  const count = Array.from(e.dataTransfer.items || []).filter(item => item.kind === 'file').length;
+  $('releaseText').textContent = count > 1 ? 'Release to open ' + count + ' files' : 'Release to open';
+  drop.classList.add('over');
+  document.body.classList.add('dragging-file');
+  placeLevel();
+}
+
+function clearDropTarget(e) {
+  e.preventDefault();
+  if (e.type === 'dragleave' && --dragDepth > 0) return;
+  dragDepth = 0;
+  drop.classList.remove('over');
+  document.body.classList.remove('dragging-file');
+  placeLevel();
+}
+
+window.addEventListener('dragenter', showDropTarget);
+window.addEventListener('dragover', showDropTarget);
+window.addEventListener('dragleave', clearDropTarget);
+window.addEventListener('drop', clearDropTarget);
+window.addEventListener('dragend', clearDropTarget);
 // Chromium also hands out a file handle per dropped file; keeping it lets
 // links inside the file be followed and Save write back to the original.
 window.addEventListener('drop', (e) => {
@@ -1089,6 +1225,14 @@ window.addEventListener('drop', (e) => {
 
 // "Open file": prefer the File System Access picker, which returns handles.
 const pickerLabel = document.querySelector('label[for="picker"]');
+for (const id of ['chooseFile', 'retry']) {
+  $(id).addEventListener('click', () => pickerLabel.click());
+}
+pickerLabel.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  pickerLabel.click();
+});
 if (window.showOpenFilePicker && pickerLabel) {
   pickerLabel.addEventListener('click', async (e) => {
     e.preventDefault();
@@ -1096,7 +1240,7 @@ if (window.showOpenFilePicker && pickerLabel) {
     try {
       handles = await window.showOpenFilePicker({ multiple: true, id: 'lv-open' });
     } catch (err) {
-      if (err.name !== 'AbortError') showToast(`Couldn't open the file picker: ${err.message || err.name}.`);
+      if (err.name !== 'AbortError') showToast(`Couldn't open the file picker: ${err.message || err.name}. Try dropping a file here.`);
       return;
     }
     for (const h of handles) {
@@ -1104,7 +1248,7 @@ if (window.showOpenFilePicker && pickerLabel) {
         const f = await h.getFile();
         loadFromBlob(f.name, f, undefined, h);
       } catch (err) {
-        showToast(`Couldn't read ${h.name}: ${err.message || err.name}.`);
+        showToast(`Couldn't read ${h.name}: ${err.message || err.name}. Check read access and try again.`);
       }
     }
   });
@@ -1135,4 +1279,9 @@ if ('launchQueue' in window && 'LaunchParams' in window) {
 const params = new URLSearchParams(location.search);
 const src = params.get('src');
 const path = params.get('path');
-if (src) loadFromURL(src, path || undefined);
+if (src) {
+  $('loadingText').textContent = 'Opening URL…';
+  show('loading');
+  loadFromURL(src, path || undefined).catch(() =>
+    showError('The browser could not load this URL.', 'Check your connection and the address, or open a local copy.'));
+}

@@ -36,4 +36,13 @@ describe('renderCsvTable (DOM)', () => {
     expect(container.querySelector('table')).not.toBeNull();
     expect(container.querySelectorAll('tr').length).toBe(0);
   });
+
+  it('aligns numeric data and its header without reformatting mixed or sparse columns', () => {
+    const rows = [['name', 'kg', 'qty', 'notes'], ['7', '-.50', '003', ''], ['bolt', '2e3'], ['nut', '', ' 4 ']];
+    renderCsvTable(container, rows);
+    const aligned = () => [...container.querySelectorAll('.numeric')].map(cell => cell.textContent);
+    expect(aligned()).toEqual(['kg', 'qty', '-.50', '003', '2e3', '', ' 4 ']);
+    renderCsvTable(container, rows, { headerRow: false });
+    expect(aligned()).toEqual([]);
+  });
 });

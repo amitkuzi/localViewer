@@ -70,6 +70,7 @@ function renderNode(doc, node, depth) {
     const v = doc.createElement('span');
     if (node.kind === 'scalar') {
       v.className = `y-val y-${scalarType(node.value)}`;
+      v.dir = 'auto';
       v.textContent = scalarText(node.value);
     } else {
       v.className = 'y-empty';
