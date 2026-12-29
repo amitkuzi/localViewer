@@ -3,6 +3,21 @@
 Version and release date come from [`src/version.js`](src/version.js) (the
 canonical source); `package.json` and the About dialog are kept in sync.
 
+## 1.9.0 — 2026-12-29
+
+### Added
+- **Browse the folder with ← / →.** The arrow keys, and the new header buttons, show
+  the previous or next supported file in the same folder, in name order and wrapping at
+  both ends. The current tab is re-used; a tab with unsaved edits is kept and the next
+  file opens beside it. Files opened from disk ask once for the folder; files opened
+  through the Windows helper don't ask.
+
+### Fixed
+- **Open folder** reveals the file on screen, not the one the helper was started with.
+- A slow STEP, OpenSCAD or glTF load no longer covers the document opened after it.
+- Opening a second audio file no longer stops the waveform and time display, and
+  closing a playing audio tab stops the sound.
+
 ## 1.8.0 — 2026-12-23
 
 ### Changed

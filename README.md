@@ -15,6 +15,10 @@ A tiny, install-free viewer for **Markdown (`.md`)**, **YAML (`.yaml` / `.yml`)*
   for security), so the button explains how to get the Explorer integration.
 - **Multiple files open at once** — each opens in its own tab; drop or pick several at a time,
   click a tab to switch, click × to close. Re-opening the same file re-uses its tab.
+- **Browse a folder with ← / →** — the arrow keys (or the header arrows) show the previous or
+  next supported file in the same folder, in name order, re-using the current tab. Files opened
+  from disk ask once for the containing folder; the Windows helper needs no prompt. While typing,
+  or while a wide table has focus, the arrows keep their usual job.
 - **YAML viewer** — `.yaml`/`.yml` render as a foldable tree with collapsible sections.
   Deep or large blocks start collapsed; **Expand all** / **Collapse all** toggle everything.
 - **CSV viewer** — `.csv` renders as a scrollable table with a sticky header row.
@@ -106,6 +110,7 @@ To make it the default for that extension: **Open with → Choose another app �
 | `src/format.js` | Pure helpers: file-kind detection, path/title parsing |
 | `src/header.js` | Header file-info rendering (name / path / Open folder) |
 | `src/tabs.js` | `TabStore` — open/activate/close document tabs |
+| `src/siblings.js` | Folder browsing: file order, next/previous, arrow-key rules |
 | `src/tabbar.js` | Tab strip DOM rendering |
 | `src/yamlview.js` | YAML → collapsible tree renderer |
 | `src/csvview.js` | CSV → delimiter detection, parsing, table renderer |

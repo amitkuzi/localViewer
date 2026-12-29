@@ -1,5 +1,5 @@
 // localViewer service worker — cache app shell + CDN libs after first load.
-const CACHE = 'localviewer-v18';
+const CACHE = 'localviewer-v19';
 const SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   './src/audioview.js',
   './src/links.js',
   './src/fsroots.js',
+  './src/siblings.js',
   './src/version.js',
   './manifest.webmanifest',
   './icons/icon.svg',

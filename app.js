@@ -17,7 +17,8 @@ import {
   classifyLink, resolveSegments, levelsAboveRoot, segmentsAfterRoot,
   relativeToDir, joinDiskPath, withBaseHref
 } from './src/links.js';
-import { findRootFor, saveRoot, ensureRead, fileAt } from './src/fsroots.js';
+import { findRootFor, saveRoot, ensureRead, fileAt, fileNamesIn } from './src/fsroots.js';
+import { viewableNames, neighbour, arrowStep } from './src/siblings.js';
 import { VERSION, RELEASE_DATE } from './src/version.js';
 import { parse3MFParts } from './src/threemf.js';
 import { computePeaks, formatTime } from './src/audioview.js';
@@ -147,7 +148,10 @@ async function openContainingFolder() {
   // Best case: the Windows helper reveals the file in Explorer.
   if (onHelper) {
     try {
-      const res = await fetch('/__open-folder', { method: 'POST' });
+      // Name the shown file: links and ← / → move on from the one first opened.
+      const shown = store.active?.link?.baseURL;
+      const rel = isHelperFile(shown) ? new URL(shown).pathname.slice('/file'.length) : '';
+      const res = await fetch('/__open-folder' + rel, { method: 'POST' });
       if (res.ok) { showToast('Revealed the file in Explorer.'); return; }
     } catch { /* fall through to clipboard */ }
   }
@@ -247,6 +251,7 @@ async function saveActiveMd() {
         types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }]
       });
       tab.payload.handle = handle;
+      tab.fileHandle = handle;
       tab.name = handle.name;
     }
     const writable = await handle.createWritable();
@@ -282,7 +287,7 @@ function newMdFile() {
   const source = `untitled-${++untitledSeq}`;
   store.open({
     name, source, kind: 'md', meta: fileMeta(name, source),
-    payload: { text: '', handle: null }, editing: true
+    payload: { text: '', handle: null }, editing: true, untitled: true
   });
 }
 newMdBtn.addEventListener('click', newMdFile);
@@ -375,7 +380,7 @@ function openLinkViaURL(tab, link) {
   return openFetchedLink(url.href, name, linkedDisk, link.hash);
 }
 
-async function openFetchedLink(url, name, diskPath, hash) {
+async function openFetchedLink(url, name, diskPath, hash, replace) {
   const onLoopback = ['127.0.0.1', 'localhost'].includes(new URL(url).hostname);
   let res;
   try {
@@ -392,7 +397,7 @@ async function openFetchedLink(url, name, diskPath, hash) {
       + `${diskPath || url}\nCheck the link path and the file name's spelling.`, 9000);
   }
   const blob = await res.blob();
-  return loadFromBlob(name, blob, diskPath || url, undefined, { link: { baseURL: url, diskPath }, hash });
+  return loadFromBlob(name, blob, diskPath || url, undefined, { link: { baseURL: url, diskPath }, hash, replace });
 }
 
 // --- documents opened from disk (installed app, drop, Open file) ---
@@ -458,12 +463,28 @@ function rememberFolder(tab, ctx) {
 }
 
 async function askForFolder(tab, link, prev) {
-  showToast(link.type === 'absolute'
+  const grant = await pickFolder(tab, prev, link.type === 'absolute'
     ? `To open ${link.path}, choose a folder that contains it (asked once per folder).`
     : prev?.dir
       ? `This link goes ${levelsAboveRoot(prev.dir, link.path)} folder(s) above "${prev.root.name}".\n`
         + 'Choose a higher folder that contains both files.'
-      : `To follow links in ${tab.name}, choose the folder that contains it (asked once per folder).`, 9000);
+      : `To follow links in ${tab.name}, choose the folder that contains it (asked once per folder).`,
+    'Link not opened');
+  if (!grant) return null;
+  if (!grant.dir && link.type !== 'absolute') {
+    showToast(`"${grant.root.name}" doesn't contain ${tab.name}.\n`
+      + 'Click the link again and choose the folder that holds this file (or one above it).', 9000);
+    return null;
+  }
+  await saveRoot(grant.root);
+  return grant;
+}
+
+// Ask for a folder and locate the current document in it. Returns
+// { root, dir } — `dir` is null when the document isn't inside — or null when
+// no folder was chosen (the user has been told).
+async function pickFolder(tab, prev, message, cancelled) {
+  showToast(message, 9000);
   const opts = { id: 'lv-links', mode: 'read' };
   if (tab.fileHandle || prev?.root) opts.startIn = tab.fileHandle || prev.root;
   let root;
@@ -471,7 +492,7 @@ async function askForFolder(tab, link, prev) {
     root = await window.showDirectoryPicker(opts);
   } catch (e) {
     showToast(e.name === 'AbortError'
-      ? 'Link not opened — no folder was chosen.'
+      ? `${cancelled} — no folder was chosen.`
       : `Couldn't open the folder picker: ${e.message || e.name}.`);
     return null;
   }
@@ -488,14 +509,135 @@ async function askForFolder(tab, link, prev) {
     const here = await root.getFileHandle(tab.name).catch(() => null);
     if (here) { dir = []; tab.fileHandle = here; }
   }
-  if (!dir && link.type !== 'absolute') {
-    showToast(`"${root.name}" doesn't contain ${tab.name}.\n`
-      + 'Click the link again and choose the folder that holds this file (or one above it).', 9000);
-    return null;
-  }
-  await saveRoot(root);
   return { root, dir };
 }
+
+// ---- ← / →: step through the other files in the same folder ----
+const folderNav = $('folderNav'), folderPos = $('folderPos');
+
+// A file served by the Windows helper, which can also list its folder.
+function isHelperFile(url) {
+  if (!url) return false;
+  const { origin, pathname } = new URL(url);
+  return onHelper && origin === location.origin && pathname.startsWith('/file/');
+}
+
+// New unsaved documents and files from other sites have no folder to browse.
+function canBrowseFolder(tab) {
+  if (!tab) return false;
+  if (tab.link?.baseURL) return isHelperFile(tab.link.baseURL);
+  return !tab.untitled || !!tab.fileHandle;
+}
+
+function renderFolderNav() {
+  const tab = store.active;
+  folderNav.hidden = !canBrowseFolder(tab);
+  const at = tab?.position;
+  folderPos.textContent = at ? `${at.index + 1} / ${at.total}` : '';
+}
+
+let stepping = false; // one step at a time, also while a folder prompt is open
+async function stepInFolder(delta) {
+  const tab = store.active;
+  if (stepping || !canBrowseFolder(tab) || tab.loading) return;
+  stepping = true;
+  try {
+    const folder = tab.link?.baseURL ? helperFolder(tab) : await grantedFolder(tab);
+    if (!folder) return;
+    const target = neighbour(viewableNames(await folder.list()), tab.name, delta);
+    if (!target) {
+      tab.position = null;
+      renderFolderNav();
+      return showToast(`${tab.name} is the only file in this folder that localViewer can show.\n`
+        + 'Use Open file to choose a file from another folder.');
+    }
+    // Unsaved edits stay in their own tab; otherwise the tab is re-used.
+    await folder.open(target.name, tab.dirty ? null : tab);
+    if (store.active?.name === target.name) {
+      store.active.position = target;
+      renderFolderNav();
+    }
+  } catch (e) {
+    console.error(e);
+    showToast(`Couldn't move to the ${delta > 0 ? 'next' : 'previous'} file.\n${stepFailure(e)}`, 9000);
+  } finally {
+    stepping = false;
+  }
+}
+
+function stepFailure(e) {
+  if (e.name === 'NotFoundError') return 'The file or its folder was moved, renamed or deleted. Open the file again from its new location.';
+  if (e.name === 'NotAllowedError') return 'The browser denied read access to the folder. Try again and choose Allow.';
+  return `Reason: ${e.message || e.name || 'not known yet'}.\nUse Open file to choose the file directly.`;
+}
+
+function helperFolder(tab) {
+  const { baseURL, diskPath } = tab.link;
+  return {
+    async list() {
+      const dir = new URL('.', baseURL).pathname.slice('/file/'.length);
+      const res = await fetch('/__list/' + dir).catch(() => {
+        throw new Error("the local helper isn't answering (it stops after 15 idle minutes)");
+      });
+      if (!res.ok) throw new Error(`the local helper could not list the folder (HTTP ${res.status})`);
+      return res.json();
+    },
+    open(name, replace) {
+      const encoded = encodeURIComponent(name);
+      const url = new URL('./' + encoded, baseURL).href;
+      const disk = diskPath ? joinDiskPath(dirname(diskPath), encoded) : undefined;
+      if (activateIfOpen(disk || url)) return;
+      return openFetchedLink(url, name, disk, '', replace);
+    }
+  };
+}
+
+async function grantedFolder(tab) {
+  if (!window.showDirectoryPicker) {
+    showToast('Moving between files in a folder needs Edge or Chrome on a desktop '
+      + '(File System Access API). Use Open file to choose several files at once instead.', 9000);
+    return null;
+  }
+  let ctx = tab.link?.root ? tab.link : null;
+  if (!ctx && tab.fileHandle) ctx = await findRootFor(tab.fileHandle);
+  if (!ctx) {
+    ctx = await pickFolder(tab, null,
+      `To move between files, choose the folder that contains ${tab.name} (asked once per folder).`,
+      'Still on the same file');
+    if (!ctx) return null;
+    if (!ctx.dir) {
+      showToast(`"${ctx.root.name}" doesn't contain ${tab.name}.\n`
+        + 'Press the arrow again and choose the folder that holds this file.', 9000);
+      return null;
+    }
+    await saveRoot(ctx.root);
+  }
+  if (!(await ensureRead(ctx.root))) {
+    showToast(`Read access to "${ctx.root.name}" wasn't granted, so its other files can't be shown.\n`
+      + 'Press the arrow again and choose Allow.', 9000);
+    return null;
+  }
+  const { root, dir } = ctx;
+  if (!tab.link?.root) rememberFolder(tab, ctx);
+  return {
+    list: () => fileNamesIn(root, dir),
+    async open(name, replace) {
+      const source = [root.name, ...dir, name].join('/');
+      if (activateIfOpen(source)) return;
+      const handle = await fileAt(root, [...dir, name]);
+      return loadFromBlob(name, await handle.getFile(), source, handle, { link: { root, dir }, replace });
+    }
+  };
+}
+
+$('prevFile').addEventListener('click', () => stepInFolder(-1));
+$('nextFile').addEventListener('click', () => stepInFolder(1));
+window.addEventListener('keydown', (e) => {
+  const delta = document.querySelector('dialog[open]') ? 0 : arrowStep(e);
+  if (!delta || !canBrowseFolder(store.active)) return;
+  e.preventDefault();
+  stepInFolder(delta);
+});
 
 // ---- Images (SVG + raster) ----
 // A lightweight pan/zoom viewer: the <img> is transformed with scale+translate;
@@ -660,7 +802,7 @@ function updateAudioTime() {
 function audioLoop() {
   const tab = store.active;
   if (tab?.kind === 'audio') {
-    if (tab.payload.peaks) drawWaveform(tab.payload.peaks, tab.payload.duration);
+    if (tab.payload?.peaks) drawWaveform(tab.payload.peaks, tab.payload.duration);
     if (audioFFT.clientHeight) drawFFT();
     updateAudioTime();
   }
@@ -680,16 +822,17 @@ function showWaveformState(tab) {
 }
 
 async function decodeWaveform(tab) {
+  const payload = tab.payload; // the tab may move on to another file meanwhile
   try {
-    const audioBuffer = await audioCtx.decodeAudioData(tab.payload.buffer.slice(0));
-    tab.payload.duration = audioBuffer.duration;
+    const audioBuffer = await audioCtx.decodeAudioData(payload.buffer.slice(0));
+    payload.duration = audioBuffer.duration;
     const width = Math.max(audioWave.clientWidth, 300);
-    tab.payload.peaks = computePeaks(audioBuffer.getChannelData(0), width);
+    payload.peaks = computePeaks(audioBuffer.getChannelData(0), width);
   } catch (e) {
     console.error(e);
-    missingWaves.add(tab.payload);
+    missingWaves.add(payload);
   } finally {
-    if (store.active === tab) showWaveformState(tab);
+    if (store.active === tab && tab.payload === payload) showWaveformState(tab);
   }
 }
 
@@ -725,7 +868,7 @@ audioFwdBtn.addEventListener('click', () => { audioEl.currentTime = Math.min(aud
 // Wheel over the waveform seeks; 2% of the track length per notch.
 audioWave.addEventListener('wheel', (e) => {
   const tab = store.active;
-  if (!tab?.payload.duration) return;
+  if (!tab?.payload?.duration) return;
   e.preventDefault();
   const step = tab.payload.duration * 0.02;
   audioEl.currentTime = Math.min(Math.max(audioEl.currentTime + (e.deltaY < 0 ? -step : step), 0), tab.payload.duration);
@@ -950,8 +1093,10 @@ function ensureOcct() {
 async function loadSTEP(buffer) {
   ensureThree();
   clearModel();
+  const isCurrent = renderGuard();
   try {
     const occt = await ensureOcct();
+    if (!isCurrent()) return;
     const result = occt.ReadStepFile(new Uint8Array(buffer), null);
     if (!result.success || !result.meshes.length) {
       return showError('Could not parse this STEP file (unsupported or corrupt).');
@@ -973,7 +1118,7 @@ async function loadSTEP(buffer) {
     showTechnicalModel(group);
   } catch (e) {
     console.error(e);
-    showError('Failed to load STEP file.\n\n' + (e.message || e));
+    if (isCurrent()) showError('Failed to load STEP file.\n\n' + (e.message || e));
   }
 }
 
@@ -985,17 +1130,19 @@ async function loadSTEP(buffer) {
 async function loadGLTF(buffer) {
   ensureThree();
   clearModel();
+  const isCurrent = renderGuard();
   try {
     const gltf = await new Promise((resolve, reject) => {
       new GLTFLoader().parse(buffer, '', resolve, reject);
     });
+    if (!isCurrent()) return;
     if (!gltf.scene) return showError('This glTF/GLB file has no default scene to display.');
     currentMesh = gltf.scene;
     scene.add(currentMesh);
     show('3d'); fitView();
   } catch (e) {
     console.error(e);
-    showError('Failed to load glTF/GLB file.\n\n'
+    if (isCurrent()) showError('Failed to load glTF/GLB file.\n\n'
       + 'Note: a .gltf file referencing external .bin/texture files can\'t be resolved from a single dropped file — use the self-contained .glb form instead.\n\n'
       + (e.message || e));
   }
@@ -1020,14 +1167,17 @@ function ensureScad() {
 async function loadSCAD(text) {
   $('loadingText').textContent = 'Compiling OpenSCAD… the first run downloads the ~14 MB engine.';
   show('loading');
+  const isCurrent = renderGuard();
   try {
     const scad = await ensureScad();
+    if (!isCurrent()) return;
     scadLog = [];
     const stl = await scad.renderToStl(text);
+    if (!isCurrent()) return;
     await loadSTL(stl, true); // OpenSCAD is Z-up
   } catch (e) {
     console.error(e);
-    showError('OpenSCAD could not compile this file.',
+    if (isCurrent()) showError('OpenSCAD could not compile this file.',
       'Check the source in OpenSCAD and include any dependencies in the same file. The first run also needs a connection.');
   }
 }
@@ -1039,8 +1189,18 @@ function modelError(tab) {
 }
 
 // ---- tabs: render the active document, redraw the tab strip ----
+// Slow loaders finish after the user may have moved on; the guard tells them
+// whether theirs is still the document on screen.
+let renderSeq = 0;
+function renderGuard() {
+  const seq = renderSeq;
+  return () => seq === renderSeq;
+}
+
 function renderActive() {
+  renderSeq++;
   const tab = store.active;
+  renderFolderNav();
   if (!tab) {
     kindBadge.textContent = 'no file';
     setActiveFileMeta(null);
@@ -1067,9 +1227,11 @@ function renderActive() {
   else if (tab.kind === 'scad') loadSCAD(tab.payload.text);
 }
 
-// Free the blob URL backing an image tab so closing/refreshing it doesn't leak.
+// Free the blob URL backing a media tab so closing/refreshing it doesn't leak,
+// and stop the sound of an audio file that is going away.
 function revokeTabURL(id) {
   const tab = store.tabs.find(t => t.id === id);
+  if (tab?.kind === 'audio' && tab.payload && audioEl.src === tab.payload.url) audioEl.pause();
   if ((tab?.kind === 'image' || tab?.kind === 'audio') && tab.payload?.url) URL.revokeObjectURL(tab.payload.url);
 }
 
@@ -1103,12 +1265,29 @@ store.subscribe(() => {
 // the file name) and drives the header path display + "Open folder".
 // `handle` is the file's FileSystemFileHandle when the browser gave us one;
 // `link` is where the file came from (URL, or granted folder + path) so links
-// inside it can be followed; `hash` is a heading to scroll to once shown.
-async function loadFromBlob(name, blob, source, handle, { link = null, hash = '' } = {}) {
+// inside it can be followed; `hash` is a heading to scroll to once shown;
+// `replace` is an open tab that should show this file instead of its own.
+async function loadFromBlob(name, blob, source, handle, { link = null, hash = '', replace = null } = {}) {
   const meta = fileMeta(name, source);
   if (!meta.kind) {
     kindBadge.textContent = 'unknown';
     return showError(`Unsupported file: ${name}`, 'Choose a supported file or export a copy in one of these formats. ' + SUPPORTED_HINT);
+  }
+  if (replace) {
+    // Read first, then swap: no loading flash, and a failure keeps the old file.
+    const payload = await readPayload(meta.kind, blob, handle);
+    if (!store.tabs.includes(replace)) { // closed while reading
+      if (payload.url) URL.revokeObjectURL(payload.url);
+      return;
+    }
+    revokeTabURL(replace.id);
+    store.update(replace.id, {
+      name, source: meta.source, kind: meta.kind, meta, payload, loading: false, dirty: false,
+      editing: false, untitled: false, dir: 'auto', fileHandle: handle || null, link,
+      pendingHash: hash, position: null
+    });
+    for (const el of [mdEl, yamlTree, csvTable]) el.scrollTo(0, 0);
+    return;
   }
   // Prior tab for the same source: free its object URL before replacing it.
   const prior = store.tabs.find(t => t.source === meta.source);
@@ -1121,14 +1300,7 @@ async function loadFromBlob(name, blob, source, handle, { link = null, hash = ''
   });
   await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
   try {
-    let payload;
-    if (['md', 'html', 'yaml', 'csv', 'scad'].includes(meta.kind)) payload = { text: await blob.text() };
-    else if (meta.kind === 'image') payload = { url: URL.createObjectURL(blob) };
-    else if (meta.kind === 'audio') payload = { url: URL.createObjectURL(blob), buffer: await blob.arrayBuffer() };
-    else payload = { buffer: await blob.arrayBuffer() };
-    // A FileSystemFileHandle (only available when launched via the OS file
-    // handler) lets the md editor write straight back to disk on Save.
-    if (handle && meta.kind === 'md') payload.handle = handle;
+    const payload = await readPayload(meta.kind, blob, handle);
     if (!store.tabs.includes(tab)) { // closed while loading
       if (payload.url) URL.revokeObjectURL(payload.url);
       return;
@@ -1141,6 +1313,20 @@ async function loadFromBlob(name, blob, source, handle, { link = null, hash = ''
 
 ${e.message || e}`);
   }
+}
+
+async function readPayload(kind, blob, handle) {
+  let payload;
+  if (['md', 'html', 'yaml', 'csv', 'scad'].includes(kind)) payload = { text: await blob.text() };
+  else if (kind === 'image') payload = { url: URL.createObjectURL(blob) };
+  else {
+    const buffer = await blob.arrayBuffer();
+    payload = kind === 'audio' ? { url: URL.createObjectURL(blob), buffer } : { buffer };
+  }
+  // A FileSystemFileHandle (only available when launched via the OS file
+  // handler) lets the md editor write straight back to disk on Save.
+  if (handle && kind === 'md') payload.handle = handle;
+  return payload;
 }
 
 // `sourceOverride` is the real on-disk path when the Windows helper passes

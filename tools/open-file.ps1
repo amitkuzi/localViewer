@@ -7,6 +7,8 @@
       - the viewer SPA from the parent folder
       - the requested file under /file/<name>, plus the other files in its
         folder (so links between local documents can be followed)
+      - the names of the files in that folder under /__list/ (for the
+        previous / next file arrows)
     Then opens Edge in app-window mode pointing at the viewer with ?src=.
 
     Stays alive while the page is in use; auto-exits after idle timeout.
@@ -116,6 +118,17 @@ function Send-Response {
     $stream.Flush()
 }
 
+# Map a request path onto the opened file's folder. Returns $null when it
+# resolves outside that folder.
+function Resolve-SharedPath([string]$relative) {
+    $requested = [uri]::UnescapeDataString($relative) -replace '/', '\'
+    $candidate = [IO.Path]::GetFullPath((Join-Path $fileDir $requested))
+    if (($candidate.TrimEnd('\') + '\').StartsWith($fileDirN, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $candidate
+    }
+    return $null
+}
+
 $idleTimeout  = [TimeSpan]::FromMinutes($IdleMinutes)
 $lastActivity = Get-Date
 
@@ -149,11 +162,16 @@ try {
             $target  = $parts[1]
             $urlPath = ($target -split '\?')[0]
 
-            # Reveal the served file in Explorer. No client input is trusted —
-            # the server already knows exactly which file it is serving.
-            if ($urlPath -eq '/__open-folder') {
+            # Reveal a file in Explorer: the one named after /__open-folder/ when
+            # it exists inside the shared folder, else the one first opened.
+            if ($urlPath -eq '/__open-folder' -or $urlPath -like '/__open-folder/*') {
                 try {
-                    Start-Process explorer.exe -ArgumentList "/select,`"$($file.FullName)`"" | Out-Null
+                    $reveal = $file.FullName
+                    if ($urlPath -like '/__open-folder/*') {
+                        $shown = Resolve-SharedPath $urlPath.Substring('/__open-folder/'.Length)
+                        if ($shown -and (Test-Path -LiteralPath $shown -PathType Leaf)) { $reveal = $shown }
+                    }
+                    Start-Process explorer.exe -ArgumentList "/select,`"$reveal`"" | Out-Null
                     $b = [System.Text.Encoding]::UTF8.GetBytes('ok')
                     Send-Response $stream "200 OK" @{ 'Content-Type' = 'text/plain'; 'Cache-Control' = 'no-store' } $b
                 } catch {
@@ -172,14 +190,20 @@ try {
             $bytes = $null
             $ctype = 'application/octet-stream'
 
-            if ($urlPath -like '/file/*') {
+            if ($urlPath -like '/__list/*') {
+                $dir = Resolve-SharedPath $urlPath.Substring('/__list/'.Length)
+                if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) {
+                    $names = [string[]]@(Get-ChildItem -LiteralPath $dir -File | ForEach-Object { $_.Name })
+                    $bytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $names -Compress))
+                    $ctype = 'application/json; charset=utf-8'
+                }
+            }
+            elseif ($urlPath -like '/file/*') {
                 # The opened file's folder (and its subfolders) is exposed under
                 # /file/ so relative links between documents can be followed.
                 # Anything resolving outside that folder is refused.
-                $requested = [uri]::UnescapeDataString($urlPath.Substring('/file/'.Length)) -replace '/', '\'
-                $candidate = [IO.Path]::GetFullPath((Join-Path $fileDir $requested))
-                if ($candidate.StartsWith($fileDirN, [System.StringComparison]::OrdinalIgnoreCase) -and
-                    (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+                $candidate = Resolve-SharedPath $urlPath.Substring('/file/'.Length)
+                if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
                     $bytes = [System.IO.File]::ReadAllBytes($candidate)
                     $ext   = [IO.Path]::GetExtension($candidate).ToLower()
                     if ($mime.ContainsKey($ext)) { $ctype = $mime[$ext] }

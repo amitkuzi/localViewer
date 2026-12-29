@@ -66,7 +66,21 @@ export async function ensureRead(handle) {
 // Walk `segs` down from `root` to a file handle. Throws NotFoundError when a
 // segment is missing and TypeMismatchError when the target is a folder.
 export async function fileAt(root, segs) {
-  let dir = root;
-  for (const name of segs.slice(0, -1)) dir = await dir.getDirectoryHandle(name);
+  const dir = await dirAt(root, segs.slice(0, -1));
   return dir.getFileHandle(segs[segs.length - 1]);
+}
+
+async function dirAt(root, segs) {
+  let dir = root;
+  for (const name of segs) dir = await dir.getDirectoryHandle(name);
+  return dir;
+}
+
+// Names of the files (not folders) directly inside root/segs.
+export async function fileNamesIn(root, segs) {
+  const names = [];
+  for await (const [name, entry] of (await dirAt(root, segs)).entries()) {
+    if (entry.kind === 'file') names.push(name);
+  }
+  return names;
 }
