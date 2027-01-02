@@ -1280,12 +1280,23 @@ async function loadFromBlob(name, blob, source, handle, { link = null, hash = ''
       if (payload.url) URL.revokeObjectURL(payload.url);
       return;
     }
-    revokeTabURL(replace.id);
-    store.update(replace.id, {
+    const loaded = {
       name, source: meta.source, kind: meta.kind, meta, payload, loading: false, dirty: false,
       editing: false, untitled: false, dir: 'auto', fileHandle: handle || null, link,
       pendingHash: hash, position: null
-    });
+    };
+    // The user could edit the original while the folder or blob was being read.
+    // Recheck before replacing it, and never refresh a separately opened target.
+    if (replace.dirty) {
+      if (store.active !== replace || activateIfOpen(meta.source, hash)) {
+        if (payload.url) URL.revokeObjectURL(payload.url);
+        return;
+      }
+      store.open(loaded);
+    } else {
+      revokeTabURL(replace.id);
+      store.update(replace.id, loaded);
+    }
     for (const el of [mdEl, yamlTree, csvTable]) el.scrollTo(0, 0);
     return;
   }

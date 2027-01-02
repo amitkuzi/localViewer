@@ -3,6 +3,14 @@
 Version and release date come from [`src/version.js`](src/version.js) (the
 canonical source); `package.json` and the About dialog are kept in sync.
 
+## 1.9.1 — 2027-01-02
+
+### Fixed
+- Markdown edits made while the next or previous file loads now stay in the
+  original tab. If you switch tabs during the edit, the late result leaves
+  your current tab alone.
+- Offline updates only remove old localViewer caches on a shared origin.
+
 ## 1.9.0 — 2026-12-29
 
 ### Added

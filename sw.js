@@ -1,5 +1,5 @@
 // localViewer service worker — cache app shell + CDN libs after first load.
-const CACHE = 'localviewer-v19';
+const CACHE = 'localviewer-v20';
 const SHELL = [
   './',
   './index.html',
@@ -41,7 +41,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      Promise.all(keys.filter(k => k.startsWith('localviewer-v') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())
   );
 });
